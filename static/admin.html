@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ניהול חוג קפוארה — נוכחות, גבייה ועוזבים</title>
+  <style>
+    :root {
+      --bg: #f3f4f6;
+      --card: #ffffff;
+      --primary: #d95d24;
+      --text: #111827;
+      --muted: #6b7280;
+      --border: #e5e7eb;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: #1f2937; color: #fff; padding: 14px 18px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 1.15rem; }
+    header a { color: #fcd34d; text-decoration: none; font-size: 0.9rem; }
+    .container { max-width: 1000px; margin: 0 auto; padding: 16px; }
+    .login-box { max-width: 360px; margin: 60px auto; background: var(--card); padding: 24px; border-radius: 14px; border: 1px solid var(--border); }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab-btn { padding: 10px 14px; border: 1px solid var(--border); background: var(--card); border-radius: 10px; cursor: pointer; font-weight: 600; }
+    .tab-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+    .kpi { background: var(--card); padding: 14px; border-radius: 12px; border: 1px solid var(--border); }
+    .kpi .num { font-size: 1.5rem; font-weight: 700; }
+    .kpi .lbl { font-size: 0.85rem; color: var(--muted); }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 12px; }
+    .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 0; border-bottom: 1px solid var(--border); }
+    .row:last-child { border-bottom: none; }
+    .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.78rem; font-weight: 700; }
+    .b-paid { background: #dcfce7; color: #166534; }
+    .b-failed { background: #fee2e2; color: #991b1b; }
+    .b-pending { background: #fef3c7; color: #92400e; }
+    .b-trial { background: #dbeafe; color: #1e40af; }
+    .b-bank { background: #ede9fe; color: #5b21b6; }
+    .b-warn { background: #ffedd5; color: #9a3412; }
+    .btn { padding: 7px 11px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-size: 0.85rem; font-weight: 600; text-decoration: none; color: var(--text); }
+    .btn-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .btn-green { background: #16a34a; color: #fff; border-color: #16a34a; }
+    .btn-red { background: #dc2626; color: #fff; border-color: #dc2626; }
+    .btn-wa { background: #25D366; color: #fff; border-color: #25D366; }
+    input, select, textarea { padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; font-family: inherit; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>ניהול חוג קפוארה</h1>
+    <a href="/">לדף ההרשמה להורים</a>
+  </header>
+
+  <div id="loginView" class="login-box">
+    <h2 style="margin-top:0;">כניסת מדריכה</h2>
+    <input type="password" id="pwdInput" placeholder="סיסמת ניהול" style="width:100%;margin-bottom:12px;" />
+    <button class="btn btn-primary" style="width:100%;padding:11px;" onclick="login()">כניסה</button>
+    <p id="loginErr" style="color:#dc2626;font-size:0.9rem;"></p>
+  </div>
+
+  <div id="appView" class="container hidden">
+    <div class="tabs">
+      <button class="tab-btn active" onclick="showTab('students', this)">תלמידים וגבייה</button>
+      <button class="tab-btn" onclick="showTab('attendance', this)">נוכחות יומית</button>
+      <button class="tab-btn" onclick="showTab('left', this)">מאגר עוזבים</button>
+      <button class="tab-btn" onclick="showTab('import', this)">ייבוא מ-Google Sheets</button>
+    </div>
+
+    <div id="tab-students">
+      <div class="kpis" id="kpis"></div>
+      <div class="card" id="studentsList">טוען...</div>
+    </div>
+
+    <div id="tab-attendance" class="hidden">
+      <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+        <select id="attGroup" onchange="loadAttendance()"></select>
+        <input type="date" id="attDate" onchange="loadAttendance()" />
+      </div>
+      <div class="card" id="attendanceList">בחרי קבוצה ותאריך</div>
+    </div>
+
+    <div id="tab-left" class="hidden">
+      <div class="card" id="leftList">טוען...</div>
+    </div>
+
+    <div id="tab-import" class="hidden">
+      <div class="card">
+        <h3 style="margin-top:0;">ייבוא תלמידים קיימים מ-Google Sheets (CSV)</h3>
+        <p style="font-size:0.9rem;color:var(--muted);">ייצאי את הגיליון שלך כ-CSV (כותרות נתמכות: <code>שם הילד, גיל, שם ההורה, טלפון, אימייל, הערות</code>) והדביקי כאן:</p>
+        <div style="margin-bottom:10px;">
+          <label>שיוך לקבוצה:</label>
+          <select id="importGroup"></select>
+        </div>
+        <textarea id="csvInput" rows="8" style="width:100%;margin-bottom:10px;" placeholder="שם הילד,גיל,שם ההורה,טלפון,אימייל,הערות&#10;אורי כהן,6,דנה כהן,0501234567,dana@example.com,"></textarea>
+        <button class="btn btn-primary" onclick="importCSV()">ייבא תלמידים</button>
+        <span id="importMsg" style="margin-right:10px;font-weight:600;"></span>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let adminPwd = localStorage.getItem("capoeira_admin_pwd") || "";
+    let allStudents = [];
+    let groups = [];
+
+    if (adminPwd) tryAutoLogin();
+
+    async function tryAutoLogin() {
+      const res = await fetch("/api/admin/students", { headers: { "X-Admin-Password": adminPwd } });
+      if (res.ok) {
+        document.getElementById("loginView").classList.add("hidden");
+        document.getElementById("appView").classList.remove("hidden");
+        initApp();
+      }
+    }
+
+    async function login() {
+      adminPwd = document.getElementById("pwdInput").value;
+      const res = await fetch("/api/admin/students", { headers: { "X-Admin-Password": adminPwd } });
+      if (res.ok) {
+        localStorage.setItem("capoeira_admin_pwd", adminPwd);
+        document.getElementById("loginView").classList.add("hidden");
+        document.getElementById("appView").classList.remove("hidden");
+        initApp();
+      } else {
+        document.getElementById("loginErr").textContent = "סיסמה שגויה";
+      }
+    }
+
+    async function initApp() {
+      groups = await (await fetch("/api/groups")).json();
+      const opts = groups.map(g => `<option value="${g.id}">${g.location} — ${g.name}</option>`).join("");
+      document.getElementById("attGroup").innerHTML = opts;
+      document.getElementById("importGroup").innerHTML = opts;
+      document.getElementById("attDate").value = new Date().toISOString().slice(0, 10);
+      await loadStudents();
+      await loadAttendance();
+    }
+
+    function showTab(name, btn) {
+      ["students", "attendance", "left", "import"].forEach(t => document.getElementById("tab-" + t).classList.add("hidden"));
+      document.getElementById("tab-" + name).classList.remove("hidden");
+      document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+      btn.classList.add("active");
+    }
+
+    function waLink(phone, text) {
+      const clean = (phone || "").replace(/[^0-9]/g, "").replace(/^0/, "972");
+      return `https://wa.me/${clean}?text=${encodeURIComponent(text)}`;
+    }
+
+    function payBadge(s) {
+      const map = {
+        paid: ['b-paid', 'שולם'],
+        failed: ['b-failed', 'תקלה / חוב!'],
+        pending: ['b-pending', 'ממתין לתשלום'],
+        trial: ['b-trial', 'שיעור ניסיון'],
+        bank_transfer: ['b-bank', 'העברה בנקאית'],
+      };
+      const [cls, txt] = map[s.payment_status] || ['b-pending', s.payment_status];
+      return `<span class="badge ${cls}">${txt}</span>`;
+    }
+
+    async function loadStudents() {
+      allStudents = await (await fetch("/api/admin/students", { headers: { "X-Admin-Password": adminPwd } })).json();
+      const active = allStudents.filter(s => s.status === "active");
+      const left = allStudents.filter(s => s.status === "left");
+      const issues = active.filter(s => s.payment_status === "failed" || s.payment_status === "pending").length;
+      const absents = active.filter(s => s.consecutive_absences >= 2).length;
+
+      document.getElementById("kpis").innerHTML = `
+        <div class="kpi"><div class="num">${active.length}</div><div class="lbl">תלמידים פעילים</div></div>
+        <div class="kpi"><div class="num" style="color:${issues ? '#dc2626' : '#16a34a'}">${issues}</div><div class="lbl">חובות / ממתינים</div></div>
+        <div class="kpi"><div class="num" style="color:${absents ? '#d95d24' : '#111827'}">${absents}</div><div class="lbl">החסירו 2+ ברציפות</div></div>
+        <div class="kpi"><div class="num">${left.length}</div><div class="lbl">מאגר עוזבים</div></div>
+      `;
+
+      document.getElementById("studentsList").innerHTML = active.length ? active.map(s => `
+        <div class="row">
+          <div>
+            <strong>${s.child_name}</strong> (${s.location} — ${s.group_name})
+            ${payBadge(s)}
+            ${s.consecutive_absences >= 2 ? `<span class="badge b-warn">⚠️ החסיר ${s.consecutive_absences} ברציפות</span>` : ""}
+            <div style="font-size:0.85rem;color:var(--muted);">הורה: ${s.parent_name} | ${s.parent_phone} ${s.medical_notes ? "| רפואי: " + s.medical_notes : ""}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            ${(s.payment_status === 'bank_transfer' || s.payment_status === 'pending' || s.payment_status === 'failed') ? `<button class="btn btn-green" onclick="issueReceipt(${s.id})">אשר תשלום + קבלה</button>` : ""}
+            <a class="btn btn-wa" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', ')}">וואטסאפ</a>
+            <button class="btn" onclick="markLeft(${s.id})">העבר לעוזבים</button>
+          </div>
+        </div>
+      `).join("") : "אין תלמידים פעילים עדיין.";
+
+      document.getElementById("leftList").innerHTML = left.length ? left.map(s => `
+        <div class="row">
+          <div>
+            <strong>${s.child_name}</strong> (${s.location} — ${s.group_name})
+            <div style="font-size:0.85rem;color:var(--muted);">עזב ב-${s.leave_date || '-'} | סיבה: ${s.leave_reason || 'לא צוינה'} | הורה: ${s.parent_name} (${s.parent_phone})</div>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <a class="btn btn-wa" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', מתגעגעים ל' + s.child_name + ' בקפוארה! נשמח לראותכם שוב.')}">וואטסאפ</a>
+            <button class="btn" onclick="reactivate(${s.id})">החזר לפעיל</button>
+          </div>
+        </div>
+      `).join("") : "מאגר העוזבים ריק.";
+    }
+
+    async function loadAttendance() {
+      const groupId = document.getElementById("attGroup").value;
+      const date = document.getElementById("attDate").value;
+      if (!groupId || !date) return;
+      const rows = await (await fetch(`/api/admin/attendance?group_id=${groupId}&date=${date}`, { headers: { "X-Admin-Password": adminPwd } })).json();
+      document.getElementById("attendanceList").innerHTML = rows.length ? rows.map(s => `
+        <div class="row">
+          <div>
+            <strong>${s.child_name}</strong> ${payBadge(s)}
+            ${s.consecutive_absences >= 2 ? `<span class="badge b-warn">⚠️ החסיר ${s.consecutive_absences} שיעורים ברציפות — כדאי לדבר עם ההורה</span>` : ""}
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="btn ${s.present === 1 ? 'btn-green' : ''}" onclick="markAtt(${s.id}, 1)">נוכח ✓</button>
+            <button class="btn ${s.present === 0 ? 'btn-red' : ''}" onclick="markAtt(${s.id}, 0)">נעדר ✗</button>
+            ${s.consecutive_absences >= 2 ? `<a class="btn btn-wa" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', שמתי לב ש' + s.child_name + ' לא הגיע/ה לשני השיעורים האחרונים, הכל בסדר?')}">דברי עם ההורה</a>` : ""}
+          </div>
+        </div>
+      `).join("") : "אין תלמידים פעילים בקבוצה זו.";
+    }
+
+    async function markAtt(studentId, present) {
+      const groupId = Number(document.getElementById("attGroup").value);
+      const date = document.getElementById("attDate").value;
+      await fetch("/api/admin/attendance", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ student_id: studentId, group_id: groupId, date, present }),
+      });
+      await loadAttendance();
+      await loadStudents();
+    }
+
+    async function issueReceipt(studentId) {
+      const res = await fetch("/api/admin/issue-receipt", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ student_id: studentId }),
+      });
+      const data = await res.json();
+      alert(data.error || data.message || ("קבלה הופקה בהצלחה! מספר: " + data.receipt_number));
+      await loadStudents();
+    }
+
+    async function markLeft(studentId) {
+      const reason = prompt("סיבת עזיבה (אופציונלי):", "");
+      if (reason === null) return;
+      await fetch("/api/admin/student-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ student_id: studentId, status: "left", leave_reason: reason }),
+      });
+      await loadStudents();
+    }
+
+    async function reactivate(studentId) {
+      await fetch("/api/admin/student-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ student_id: studentId, status: "active" }),
+      });
+      await loadStudents();
+    }
+
+    async function importCSV() {
+      const csv = document.getElementById("csvInput").value;
+      const groupId = Number(document.getElementById("importGroup").value);
+      const res = await fetch("/api/admin/import-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ csv, group_id: groupId }),
+      });
+      const data = await res.json();
+      document.getElementById("importMsg").textContent = `יובאו ${data.imported || 0} תלמידים בהצלחה!`;
+      await loadStudents();
+    }
+  </script>
+</body>
+</html>

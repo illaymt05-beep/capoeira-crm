@@ -1,0 +1,486 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>המרכז הישראלי לקפוארה — יפתח, עמיר ודפנה</title>
+  <style>
+    :root {
+      --bg: #fff8eb;
+      --card: #ffffff;
+      --dark: #3b1f0e;
+      --orange: #f59e0b;
+      --gold: #f4c430;
+      --text: #292524;
+      --muted: #78716c;
+      --border: #fde68a;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    header {
+      position: relative;
+      overflow: hidden;
+      background: linear-gradient(135deg, #f59e0b 0%, #ea580c 100%);
+      color: #fff;
+      padding: 36px 20px;
+      border-bottom: 5px solid var(--dark);
+    }
+    .hero-deco {
+      position: absolute;
+      opacity: 0.24;
+      pointer-events: none;
+    }
+    .hero-inner {
+      max-width: 960px;
+      margin: 0 auto;
+      padding: 0 90px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 24px;
+      flex-wrap: wrap;
+      text-align: center;
+    }
+    .hero-logo-top-left {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      width: 72px;
+      height: 72px;
+      z-index: 3;
+    }
+    .hero-text { flex: 1; min-width: 260px; text-align: center; }
+    .hero-brand { display: flex; flex-direction: column; align-items: center; gap: 6px; margin-bottom: 10px; }
+    .hero-brand img { width: 84px; height: 84px; border-radius: 50%; }
+    .hero-text h1 { margin: 0; font-size: 1.9rem; color: var(--gold); }
+    .hero-text p { margin: 8px 0 0; opacity: 0.92; font-size: 1.05rem; }
+    .hero-art {
+      width: 220px;
+      border-radius: 16px;
+      border: 3px solid var(--gold);
+      box-shadow: 0 10px 25px rgba(0,0,0,0.35);
+      object-fit: cover;
+    }
+    @media (max-width: 680px) {
+      .hero-inner { justify-content: center; text-align: center; padding: 64px 10px 0; }
+      .hero-logo-top-left { width: 56px; height: 56px; top: 12px; left: 12px; }
+      .hero-brand { justify-content: center; }
+      .hero-art { width: 180px; }
+    }
+    .container { max-width: 960px; margin: 0 auto; padding: 28px 16px 60px; }
+    .section-title { font-size: 1.4rem; margin: 0 0 14px; color: var(--dark); display: flex; align-items: center; gap: 8px; }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+      gap: 16px;
+      margin-bottom: 34px;
+    }
+    .loc-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-top: 4px solid var(--gold);
+      border-radius: 14px;
+      padding: 18px;
+      box-shadow: 0 2px 10px rgba(0,0,0,0.04);
+    }
+    .loc-card h3 { margin: 0 0 8px; color: var(--dark); font-size: 1.15rem; }
+    .loc-card ul { padding-right: 18px; margin: 6px 0 0; font-size: 0.95rem; }
+    .instruments-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 16px;
+      margin-bottom: 36px;
+    }
+    .inst-card {
+      background: #18181b;
+      color: #fff;
+      border-radius: 14px;
+      padding: 18px;
+      text-align: center;
+      border: 1px solid #27272a;
+    }
+    .inst-card svg { width: 64px; height: 64px; margin-bottom: 8px; }
+    .inst-card h4 { margin: 0 0 6px; color: var(--gold); font-size: 1.1rem; }
+    .inst-card p { margin: 0; font-size: 0.88rem; color: #d4d4d8; }
+    .form-wrapper {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 24px;
+    }
+    .form-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      box-shadow: 0 6px 20px rgba(0,0,0,0.06);
+    }
+    .form-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+    .form-header h2 { margin: 0; font-size: 1.45rem; }
+    .form-header img { width: 72px; height: 72px; object-fit: contain; border-radius: 12px; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+    @media (max-width: 640px) { .grid-2 { grid-template-columns: 1fr; } }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.92rem; }
+    input, select, textarea {
+      width: 100%;
+      padding: 11px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-size: 1rem;
+      font-family: inherit;
+      background: #fff;
+    }
+    .field { margin-bottom: 16px; }
+    .plan-options {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+    .plan-opt {
+      border: 2px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      cursor: pointer;
+      text-align: center;
+      transition: 0.15s;
+    }
+    .plan-opt.active { border-color: var(--dark); background: #fef9c3; }
+    .plan-opt strong { display: block; font-size: 1rem; }
+    .plan-opt span { font-size: 0.85rem; color: var(--muted); }
+    .checkbox-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      margin-bottom: 12px;
+      font-size: 0.92rem;
+    }
+    .checkbox-row input { width: auto; margin-top: 4px; }
+    button.submit-btn {
+      width: 100%;
+      background: var(--dark);
+      color: var(--gold);
+      border: 2px solid var(--gold);
+      padding: 14px;
+      border-radius: 12px;
+      font-size: 1.1rem;
+      font-weight: 700;
+      cursor: pointer;
+      margin-top: 8px;
+    }
+    button.submit-btn:hover { background: #000; }
+    .alert { padding: 14px; border-radius: 10px; margin-top: 16px; display: none; font-weight: 600; }
+    .alert.ok { background: #dcfce7; color: #166534; display: block; }
+    .alert.err { background: #fee2e2; color: #991b1b; display: block; }
+    .admin-link { text-align: center; margin-top: 24px; font-size: 0.85rem; color: var(--muted); }
+    .admin-link a { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <header>
+    <img src="/images/logo.png" alt="המרכז הישראלי לקפוארה" class="hero-logo-top-left" />
+    <div class="hero-inner" style="position:relative;z-index:2;">
+      <div class="hero-text">
+        <div class="hero-brand">
+          <h1 style="color:#fff;text-shadow:0 2px 6px rgba(0,0,0,0.2);">חוג קפוארה בהדרכת איליי מרום</h1>
+          <p style="color:#111111;font-weight:800;font-size:1.15rem;">קצב • תנועה • דיבור</p>
+          <p style="color:#fffbeb;">שיעור ניסיון ראשון ללא תשלום!</p>
+        </div>
+      </div>
+      <img src="/images/handstand.jpg" alt="קפוארה לילדים" class="hero-art" />
+    </div>
+    <!-- איורי כלי נגינה דקורטיביים ברקע -->
+    <svg class="hero-deco" style="left:22px;bottom:12px;width:82px;" viewBox="0 0 64 64" fill="none" stroke="#3b1f0e" stroke-width="2.5">
+      <path d="M20 56 C14 36, 18 16, 36 8" /><line x1="20" y1="56" x2="36" y2="8" /><circle cx="22" cy="44" r="7" />
+    </svg>
+    <svg class="hero-deco" style="right:110px;bottom:10px;width:68px;" viewBox="0 0 64 64" fill="none" stroke="#3b1f0e" stroke-width="2.5">
+      <circle cx="32" cy="32" r="20" /><circle cx="32" cy="12" r="2.5" /><circle cx="52" cy="32" r="2.5" /><circle cx="32" cy="52" r="2.5" /><circle cx="12" cy="32" r="2.5" />
+    </svg>
+    <svg class="hero-deco" style="right:20px;top:14px;width:68px;" viewBox="0 0 64 64" fill="none" stroke="#3b1f0e" stroke-width="2.5">
+      <ellipse cx="32" cy="14" rx="14" ry="5" /><path d="M18 14 L22 52 L42 52 L46 14" /><ellipse cx="32" cy="52" rx="10" ry="3" />
+    </svg>
+  </header>
+
+  <div class="container">
+    <h2 class="section-title">הקבוצות והמיקומים שלנו</h2>
+    <div class="cards">
+      <div class="loc-card">
+        <div style="font-size:0.85rem;font-weight:700;color:#ea580c;margin-bottom:4px;">קבוצות ילדים</div>
+        <h3>יפתח — ימי שלישי</h3>
+        <ul>
+          <li><strong>16:30–17:15:</strong> קבוצת גנים (4–6)</li>
+          <li><strong>17:15–18:00:</strong> קבוצת א׳–ג׳</li>
+        </ul>
+      </div>
+      <div class="loc-card">
+        <div style="font-size:0.85rem;font-weight:700;color:#ea580c;margin-bottom:4px;">קבוצות ילדים</div>
+        <h3>עמיר — ימי חמישי</h3>
+        <ul>
+          <li><strong>16:45–17:30:</strong> קבוצת גנים (4–6)</li>
+          <li><strong>17:30–18:15:</strong> קבוצת א׳–ג׳</li>
+        </ul>
+      </div>
+      <div class="loc-card">
+        <div style="font-size:0.85rem;font-weight:700;color:#ea580c;margin-bottom:4px;">קבוצת בוגרים 18+</div>
+        <h3>דפנה — ימי רביעי</h3>
+        <ul>
+          <li><strong>20:15–21:30:</strong> קבוצת בוגרים</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="form-card">
+      <div class="form-header">
+        <h2>טופס הרשמה לחוג / שיעור ניסיון</h2>
+        <img src="/images/hero-roda.jpg" alt="אימון קפוארה" />
+      </div>
+      <form id="regForm">
+        <div class="field">
+          <label>בחירת קבוצה ומיקום *</label>
+          <select id="group_id" required></select>
+        </div>
+
+        <label>סוג הרשמה *</label>
+        <div class="plan-options" id="planOptions">
+          <div class="plan-opt active" data-plan="trial">
+            <strong>שיעור ניסיון</strong>
+            <span>ללא תשלום</span>
+          </div>
+          <div class="plan-opt" data-plan="monthly">
+            <strong>תשלום חודשי</strong>
+            <span>הוראת קבע באשראי</span>
+          </div>
+          <div class="plan-opt" data-plan="annual">
+            <strong>תשלום שנתי</strong>
+            <span>תשלום חד-פעמי מראש</span>
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label>שם הילד/ה (או המתאמן/ת) *</label>
+            <input type="text" id="child_name" required placeholder="למשל: אורי כהן" />
+          </div>
+          <div class="field">
+            <label>תאריך לידה *</label>
+            <input type="date" id="child_age" required />
+          </div>
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label>שם ההורה *</label>
+            <input type="text" id="parent_name" required placeholder="למשל: דנה כהן" />
+          </div>
+          <div class="field">
+            <label>טלפון נייד (לוואטסאפ) *</label>
+            <input type="tel" id="parent_phone" required placeholder="050-0000000" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>אימייל (לקבלת אישור וקבלה) *</label>
+          <input type="email" id="parent_email" required placeholder="name@example.com" />
+        </div>
+
+        <div class="grid-2">
+          <div class="field">
+            <label>איש קשר נוסף למקרה חירום — שם *</label>
+            <input type="text" id="emergency_name" required placeholder="שם מלא" />
+          </div>
+          <div class="field">
+            <label>איש קשר נוסף למקרה חירום — טלפון *</label>
+            <input type="tel" id="emergency_phone" required placeholder="050-0000000" />
+          </div>
+        </div>
+
+        <div class="field">
+          <label>הערות רפואיות / רגישויות (אם יש)</label>
+          <textarea id="medical_notes" rows="2" placeholder="אלרגיות, אסטמה או כל דבר שחשוב שאדע..."></textarea>
+        </div>
+
+        <div class="checkbox-row">
+          <input type="checkbox" id="photo_consent" />
+          <label for="photo_consent" style="font-weight:400;margin:0;">אני מאשר/ת צילום ופרסום תמונות מהחוג ברשתות החברתיות</label>
+        </div>
+
+        <details style="margin:12px 0;padding:12px;border:1px solid var(--border);border-radius:10px;background:#f9fafb;">
+          <summary style="cursor:pointer;font-weight:600;">קריאת תקנון החוג והצהרת הבריאות המלאה</summary>
+          <div id="takanonText" style="margin-top:10px;font-size:0.9rem;color:var(--text);white-space:pre-line;line-height:1.65;">
+<strong>מועד התשלום:</strong> התשלום מתבצע בהוראת קבע חודשית קבועה בתחילת כל חודש (ב-1 לחודש) עבור החודש הקרוב.
+
+<strong>ביטול השתתפות:</strong> הפסקת פעילות וביטול הוראת הקבע יתבצעו בהודעה בכתב (בוואטסאפ) עד ה-15 לחודש עבור החודש העוקב. הודעה שתימסר לאחר ה-15 לחודש תיכנס לתוקף רק בחודש שלאחריו.
+לא תתאפשר פרישה או ביטול תשלום לאחר ה-15 במאי – ההרשמה מחייבת עד סוף שנת הפעילות (סוף יולי), עקב סגירת ההרשמה לקבוצות והיערכות לאירועי סוף השנה.
+
+<strong>היעדרויות וביטולים:</strong>
+• לוח החופשות של החוג מותאם ללוח חופשות משרד החינוך (פירוט יישלח בקבוצת הוואטסאפ).
+• לא יינתן החזר כספי בגין היעדרות פרטנית של ילד/ה משיעור.
+• במקרה של ביטול שיעור מיוזמת המדריכה (עקב מחלה, מזג אוויר או אילוץ אחר), יתואם מועד חלופי להשלמת השיעור.
+
+<strong>מצב ביטחוני / הנחיות פיקוד העורף:</strong> במידה ומתאפשר לקיים את הפעילות במרחב מוגן תקני ובהתאם להנחיות, החוג יתקיים כסדרו. במידה והפעילות תופסק לחלוטין עקב הנחיות ביטחוניות, לא יינתן החזר כספי בגין החודש השוטף שכבר שולם, והגבייה עבור החודשים הבאים תיעצר לאלתר עד לחזרה לשגרה.
+
+<strong>הצהרת בריאות:</strong> ההורה/המתאמן מצהיר בזאת כי מצבו הבריאותי של המשתתף תקין ומאפשר השתתפות מלאה בפעילות גופנית ובאימוני קפוארה. במידה ויחול שינוי כלשהו במצב הבריאותי העלול להשפיע על ההשתתפות בחוג, ההורה מתחייב לעדכן את המדריכה באופן מיידי ובכתב טרם ההגעה לאימון.
+          </div>
+        </details>
+
+        <div class="checkbox-row">
+          <input type="checkbox" id="terms_accepted" required checked />
+          <label for="terms_accepted" style="font-weight:400;margin:0;">אני מאשר/ת שקראתי את תקנון החוג והצהרת הבריאות ואני מסכים/ה לתנאיו *</label>
+        </div>
+
+        <div id="couponBox" style="display:none;margin:12px 0;">
+          <label>קוד הנחה (אם יש)</label>
+          <div style="display:flex;gap:8px;">
+            <input type="text" id="couponCode" placeholder="הזיני קוד הנחה" style="flex:1;" />
+            <button type="button" onclick="applyCoupon()" style="padding:0 16px;border-radius:10px;border:1px solid var(--dark);background:#fff;font-weight:700;cursor:pointer;">החל</button>
+          </div>
+          <div id="couponMsg" style="font-size:0.85rem;margin-top:4px;font-weight:600;"></div>
+        </div>
+
+        <div id="priceSummary" style="display:none;margin:12px 0;padding:12px;border-radius:10px;background:#fef9c3;border:1px solid var(--gold);font-weight:700;text-align:center;"></div>
+
+        <button type="submit" class="submit-btn" id="submitBtn">הרשמה לשיעור ניסיון (חינם)</button>
+        <div id="formAlert" class="alert"></div>
+      </form>
+    </div>
+
+    <div class="admin-link">
+      <div style="margin-bottom:8px;font-weight:700;color:var(--dark);">
+        <div>בהדרכת איליי מרום</div>
+        <div style="margin-top:4px;">בואו נדבר: <a href="https://wa.me/972549130555" target="_blank" style="color:#ea580c;">054-9130555</a></div>
+      </div>
+      <a href="/admin">כניסה למערכת ניהול (מדריכה)</a>
+    </div>
+  </div>
+
+  <script>
+    let selectedPlan = "trial";
+    let groupsData = [];
+    let activeCoupon = null;
+    const groupSelect = document.getElementById("group_id");
+    const submitBtn = document.getElementById("submitBtn");
+    const alertBox = document.getElementById("formAlert");
+    const priceSummary = document.getElementById("priceSummary");
+    const couponBox = document.getElementById("couponBox");
+    const couponMsg = document.getElementById("couponMsg");
+
+    async function applyCoupon() {
+      const code = document.getElementById("couponCode").value.trim();
+      if (!code) {
+        activeCoupon = null;
+        couponMsg.textContent = "";
+        updatePriceSummary();
+        return;
+      }
+      const res = await fetch("/api/check-coupon?code=" + encodeURIComponent(code));
+      const data = await res.json();
+      if (res.ok && data.valid) {
+        activeCoupon = data;
+        couponMsg.style.color = "#166534";
+        couponMsg.textContent = `הקוד "${data.code}" הופעל! (${data.discount_percent}% הנחה)`;
+      } else {
+        activeCoupon = null;
+        couponMsg.style.color = "#dc2626";
+        couponMsg.textContent = "קוד הנחה לא נמצא";
+      }
+      updatePriceSummary();
+    }
+
+    function updatePriceSummary() {
+      const grp = groupsData.find(g => String(g.id) === String(groupSelect.value));
+      if (!grp || selectedPlan === "trial") {
+        priceSummary.style.display = "none";
+        couponBox.style.display = "none";
+        submitBtn.textContent = "הרשמה לשיעור ניסיון (חינם)";
+        return;
+      }
+      couponBox.style.display = "block";
+      priceSummary.style.display = "block";
+      const base = selectedPlan === "monthly" ? grp.monthly_price : grp.monthly_price * 10;
+      const finalPrice = activeCoupon ? Math.round(base * (100 - activeCoupon.discount_percent) / 100) : base;
+      const label = selectedPlan === "monthly" ? "תשלום חודשי" : "תשלום שנתי";
+      const unit = selectedPlan === "monthly" ? " לחודש" : "";
+      if (activeCoupon) {
+        priceSummary.innerHTML = `סכום לחיוב (${label}): <span style="text-decoration:line-through;color:#6b7280;margin-left:6px;">${base} ₪</span> ${finalPrice} ₪${unit}`;
+      } else {
+        priceSummary.textContent = `סכום לחיוב (${label}): ${finalPrice} ₪${unit}`;
+      }
+      submitBtn.textContent = "המשך לתשלום מאובטח בסאמיט";
+    }
+
+    fetch("/api/groups")
+      .then(r => r.json())
+      .then(groups => {
+        groupsData = groups;
+        groupSelect.innerHTML = groups.map(g =>
+          `<option value="${g.id}">${g.location} — ${g.name} (יום ${g.day_of_week} ${g.time_range})</option>`
+        ).join("");
+        updatePriceSummary();
+      });
+
+    groupSelect.addEventListener("change", updatePriceSummary);
+
+    document.querySelectorAll(".plan-opt").forEach(el => {
+      el.addEventListener("click", () => {
+        document.querySelectorAll(".plan-opt").forEach(x => x.classList.remove("active"));
+        el.classList.add("active");
+        selectedPlan = el.dataset.plan;
+        updatePriceSummary();
+      });
+    });
+
+    document.getElementById("regForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      alertBox.className = "alert";
+      alertBox.textContent = "";
+      submitBtn.disabled = true;
+
+      const payload = {
+        group_id: Number(groupSelect.value),
+        plan_type: selectedPlan,
+        child_name: document.getElementById("child_name").value,
+        child_age: document.getElementById("child_age").value,
+        parent_name: document.getElementById("parent_name").value,
+        parent_phone: document.getElementById("parent_phone").value,
+        parent_email: document.getElementById("parent_email").value,
+        emergency_name: document.getElementById("emergency_name").value,
+        emergency_phone: document.getElementById("emergency_phone").value,
+        medical_notes: document.getElementById("medical_notes").value,
+        photo_consent: document.getElementById("photo_consent").checked,
+        terms_accepted: document.getElementById("terms_accepted").checked,
+        coupon_code: activeCoupon ? activeCoupon.code : "",
+      };
+
+      try {
+        const res = await fetch("/api/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+          alertBox.className = "alert err";
+          alertBox.textContent = data.error || "אירעה שגיאה בהרשמה";
+        } else if (data.trial || data.demo) {
+          alertBox.className = "alert ok";
+          alertBox.textContent = data.message || "ההרשמה נקלטה בהצלחה!";
+          document.getElementById("regForm").reset();
+          updatePriceSummary();
+        } else if (data.payment_url) {
+          window.location.href = data.payment_url;
+        }
+      } catch (err) {
+        alertBox.className = "alert err";
+        alertBox.textContent = "שגיאת תקשורת מול השרת";
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
