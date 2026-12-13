@@ -37,6 +37,24 @@ def _q(sql: str) -> str:
     return sql.replace("?", "%s") if DATABASE_URL else sql
 
 
+def _fetchall(conn, sql: str, params: tuple = ()):
+    cur = conn.cursor()
+    cur.execute(_q(sql), params)
+    return cur.fetchall()
+
+
+def _fetchone(conn, sql: str, params: tuple = ()):
+    cur = conn.cursor()
+    cur.execute(_q(sql), params)
+    return cur.fetchone()
+
+
+def _exec(conn, sql: str, params: tuple = ()):
+    cur = conn.cursor()
+    cur.execute(_q(sql), params)
+    return cur
+
+
 def init_db() -> None:
     conn = get_db()
     cur = conn.cursor()
@@ -103,7 +121,8 @@ def init_db() -> None:
         except Exception:
             conn.rollback()
 
-    count = cur.execute("SELECT COUNT(*) AS cnt FROM groups").fetchone()["cnt"]
+    cur.execute("SELECT COUNT(*) AS cnt FROM groups")
+    count = cur.fetchone()["cnt"]
     if count == 0:
         for g in [
             ("יפתח", "קבוצת גנים (4-6)", "שלישי", "16:30-17:15", 200),
@@ -113,7 +132,8 @@ def init_db() -> None:
             ("דפנה", "קבוצת בוגרים", "רביעי", "20:15-21:30", 260),
         ]:
             cur.execute(_q("INSERT INTO groups (location, name, day_of_week, time_range, monthly_price) VALUES (?, ?, ?, ?, ?)"), g)
-    coupon_count = cur.execute("SELECT COUNT(*) AS cnt FROM coupons").fetchone()["cnt"]
+    cur.execute("SELECT COUNT(*) AS cnt FROM coupons")
+    coupon_count = cur.fetchone()["cnt"]
     if coupon_count == 0:
         for c in [("סטודנט", 10), ("סופרמן", 15)]:
             cur.execute(_q("INSERT INTO coupons (code, discount_percent) VALUES (?, ?)"), c)
@@ -121,11 +141,12 @@ def init_db() -> None:
     conn.close()
 
 
-def get_consecutive_absences(cur: sqlite3.Cursor, student_id: int) -> int:
-    rows = cur.execute(
-        "SELECT present FROM attendance WHERE student_id = ? ORDER BY session_date DESC LIMIT 5",
+def get_consecutive_absences(cur, student_id: int) -> int:
+    cur.execute(
+        _q("SELECT present FROM attendance WHERE student_id = ? ORDER BY session_date DESC LIMIT 5"),
         (student_id,),
-    ).fetchall()
+    )
+    rows = cur.fetchall()
     streak = 0
     for r in rows:
         if r["present"] == 0:
@@ -184,7 +205,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
 
         if path == "/api/groups":
             conn = get_db()
-            rows = conn.execute("SELECT * FROM groups ORDER BY id").fetchall()
+            rows = _fetchall(conn, "SELECT * FROM groups ORDER BY id")
             conn.close()
             self._send_json([dict(r) for r in rows])
             return
@@ -193,7 +214,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             qs = parse_qs(parsed.query)
             code = qs.get("code", [""])[0].strip()
             conn = get_db()
-            row = conn.execute("SELECT code, discount_percent FROM coupons WHERE code = ?", (code,)).fetchone()
+            row = _fetchone(conn, "SELECT code, discount_percent FROM coupons WHERE code = ?", (code,))
             conn.close()
             if row:
                 self._send_json({"valid": True, "code": row["code"], "discount_percent": row["discount_percent"]})
@@ -207,7 +228,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 return
             conn = get_db()
             cur = conn.cursor()
-            rows = cur.execute(
+            rows = _fetchall(
+                conn,
                 """
                 SELECT s.*, g.location, g.name AS group_name, g.monthly_price, g.day_of_week, g.time_range
                 FROM students s
@@ -217,8 +239,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                          WHEN s.payment_status = 'pending' THEN 1
                          ELSE 2 END,
                     s.id DESC
-                """
-            ).fetchall()
+                """,
+            )
             result = []
             for r in rows:
                 item = dict(r)
@@ -240,7 +262,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 return
             conn = get_db()
             cur = conn.cursor()
-            students = cur.execute(
+            students = _fetchall(
+                conn,
                 """
                 SELECT s.id, s.child_name, s.parent_name, s.parent_phone, s.payment_status, s.plan_type
                 FROM students s
@@ -248,11 +271,12 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 ORDER BY s.child_name
                 """,
                 (group_id,),
-            ).fetchall()
-            att_rows = cur.execute(
+            )
+            att_rows = _fetchall(
+                conn,
                 "SELECT student_id, present FROM attendance WHERE group_id = ? AND session_date = ?",
                 (group_id, session_date),
-            ).fetchall()
+            )
             att_map = {r["student_id"]: r["present"] for r in att_rows}
             out = []
             for s in students:
@@ -280,7 +304,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
 
             conn = get_db()
             cur = conn.cursor()
-            grp = cur.execute("SELECT * FROM groups WHERE id = ?", (data["group_id"],)).fetchone()
+            grp = _fetchone(conn, "SELECT * FROM groups WHERE id = ?", (data["group_id"],))
             if not grp:
                 conn.close()
                 self._send_json({"error": "קבוצה לא נמצאה"}, 404)
@@ -333,7 +357,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             coupon_code = (data.get("coupon_code") or "").strip()
             if coupon_code:
                 conn = get_db()
-                c_row = conn.execute("SELECT discount_percent FROM coupons WHERE code = ?", (coupon_code,)).fetchone()
+                c_row = _fetchone(conn, "SELECT discount_percent FROM coupons WHERE code = ?", (coupon_code,))
                 conn.close()
                 if c_row:
                     amount = round(amount * (100 - c_row["discount_percent"]) / 100)
@@ -353,7 +377,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             )
             if payment_res.get("demo"):
                 conn = get_db()
-                conn.execute(
+                _exec(
+                    conn,
                     "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
                     (datetime.date.today().strftime("%Y-%m"), student_id),
                 )
@@ -382,12 +407,13 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 success = str(status_val) == "0" or data.get("Success") is True or str(data.get("Success")).lower() == "true"
                 conn = get_db()
                 if success:
-                    conn.execute(
+                    _exec(
+                        conn,
                         "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
                         (datetime.date.today().strftime("%Y-%m"), student_id),
                     )
                 else:
-                    conn.execute("UPDATE students SET payment_status = 'failed' WHERE id = ?", (student_id,))
+                    _exec(conn, "UPDATE students SET payment_status = 'failed' WHERE id = ?", (student_id,))
                 conn.commit()
                 conn.close()
             self._send_json({"ok": True})
@@ -405,7 +431,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             present = 1 if data.get("present") else 0
             conn = get_db()
             cur = conn.cursor()
-            cur.execute(
+            _exec(
+                conn,
                 """
                 INSERT INTO attendance (student_id, group_id, session_date, present)
                 VALUES (?, ?, ?, ?)
@@ -424,17 +451,20 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             student_id = data.get("student_id")
             conn = get_db()
             if data.get("status") == "left":
-                conn.execute(
+                _exec(
+                    conn,
                     "UPDATE students SET status = 'left', leave_date = ?, leave_reason = ? WHERE id = ?",
                     (datetime.date.today().isoformat(), data.get("leave_reason", ""), student_id),
                 )
             elif data.get("status") == "active":
-                conn.execute(
+                _exec(
+                    conn,
                     "UPDATE students SET status = 'active', leave_date = '', leave_reason = '' WHERE id = ?",
                     (student_id,),
                 )
             if data.get("payment_status"):
-                conn.execute(
+                _exec(
+                    conn,
                     "UPDATE students SET payment_status = ? WHERE id = ?",
                     (data["payment_status"], student_id),
                 )
@@ -447,14 +477,15 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             data = self._read_json_body()
             student_id = data.get("student_id")
             conn = get_db()
-            row = conn.execute(
+            row = _fetchone(
+                conn,
                 """
                 SELECT s.*, g.location, g.name AS group_name, g.monthly_price
                 FROM students s JOIN groups g ON s.group_id = g.id
                 WHERE s.id = ?
                 """,
                 (student_id,),
-            ).fetchone()
+            )
             conn.close()
             if not row:
                 self._send_json({"error": "תלמיד לא נמצא"}, 404)
@@ -479,8 +510,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             data = self._read_json_body()
             student_id = data.get("student_id")
             conn = get_db()
-            conn.execute("DELETE FROM attendance WHERE student_id = ?", (student_id,))
-            conn.execute("DELETE FROM students WHERE id = ?", (student_id,))
+            _exec(conn, "DELETE FROM attendance WHERE student_id = ?", (student_id,))
+            _exec(conn, "DELETE FROM students WHERE id = ?", (student_id,))
             conn.commit()
             conn.close()
             self._send_json({"ok": True})
@@ -490,14 +521,15 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             data = self._read_json_body()
             student_id = data.get("student_id")
             conn = get_db()
-            row = conn.execute(
+            row = _fetchone(
+                conn,
                 """
                 SELECT s.*, g.location, g.name AS group_name, g.monthly_price
                 FROM students s JOIN groups g ON s.group_id = g.id
                 WHERE s.id = ?
                 """,
                 (student_id,),
-            ).fetchone()
+            )
             if not row:
                 conn.close()
                 self._send_json({"error": "תלמיד לא נמצא"}, 404)
@@ -511,7 +543,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 amount=row["monthly_price"],
             )
             if not res.get("error"):
-                conn.execute(
+                _exec(
+                    conn,
                     "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
                     (datetime.date.today().strftime("%Y-%m"), student_id),
                 )
@@ -535,7 +568,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 parent_phone = (row.get("parent_phone") or row.get("טלפון") or "").strip()
                 if not child_name:
                     continue
-                cur.execute(
+                _exec(
+                    conn,
                     """
                     INSERT INTO students (
                         group_id, child_name, child_age, parent_name, parent_phone, parent_email,
