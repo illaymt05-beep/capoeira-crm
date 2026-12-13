@@ -263,7 +263,7 @@
 
         <div class="grid-2">
           <div class="field">
-            <label>שם הילד/ה (או המתאמן/ת) *</label>
+            <label id="childNameLabel">שם הילד/ה *</label>
             <input type="text" id="child_name" required placeholder="למשל: אורי כהן" />
           </div>
           <div class="field">
@@ -273,7 +273,7 @@
         </div>
 
         <div class="grid-2">
-          <div class="field">
+          <div class="field" id="parentNameField">
             <label>שם ההורה *</label>
             <input type="text" id="parent_name" required placeholder="למשל: דנה כהן" />
           </div>
@@ -288,7 +288,7 @@
           <input type="email" id="parent_email" required placeholder="name@example.com" />
         </div>
 
-        <div class="grid-2">
+        <div class="grid-2" id="emergencyFields">
           <div class="field">
             <label>איש קשר נוסף למקרה חירום — שם *</label>
             <input type="text" id="emergency_name" required placeholder="שם מלא" />
@@ -393,6 +393,14 @@
 
     function updatePriceSummary() {
       const grp = groupsData.find(g => String(g.id) === String(groupSelect.value));
+      const isAdult = grp && grp.name.includes("בוגרים");
+      document.getElementById("childNameLabel").textContent = isAdult ? "שם מלא *" : "שם הילד/ה *";
+      document.getElementById("parentNameField").style.display = isAdult ? "none" : "block";
+      document.getElementById("parent_name").required = !isAdult;
+      document.getElementById("emergencyFields").style.display = isAdult ? "none" : "grid";
+      document.getElementById("emergency_name").required = !isAdult;
+      document.getElementById("emergency_phone").required = !isAdult;
+
       if (!grp || selectedPlan === "trial") {
         priceSummary.style.display = "none";
         couponBox.style.display = "none";
@@ -445,7 +453,7 @@
         plan_type: selectedPlan,
         child_name: document.getElementById("child_name").value,
         child_age: document.getElementById("child_age").value,
-        parent_name: document.getElementById("parent_name").value,
+        parent_name: document.getElementById("parent_name").value || document.getElementById("child_name").value,
         parent_phone: document.getElementById("parent_phone").value,
         parent_email: document.getElementById("parent_email").value,
         emergency_name: document.getElementById("emergency_name").value,
