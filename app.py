@@ -14,34 +14,47 @@ from urllib.parse import parse_qs, urlparse
 
 import sumit_client
 
+DATABASE_URL = os.environ.get("DATABASE_URL", "")
+if DATABASE_URL:
+    import psycopg2
+    import psycopg2.extras
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DB_PATH = os.path.join(BASE_DIR, "capoeira.db")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "capoeira1234")
 
 
-def get_db() -> sqlite3.Connection:
+def get_db():
+    if DATABASE_URL:
+        return psycopg2.connect(DATABASE_URL, cursor_factory=psycopg2.extras.RealDictCursor)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     return conn
 
 
+def _q(sql: str) -> str:
+    return sql.replace("?", "%s") if DATABASE_URL else sql
+
+
 def init_db() -> None:
     conn = get_db()
     cur = conn.cursor()
-    cur.executescript(
-        """
+    pk = "SERIAL PRIMARY KEY" if DATABASE_URL else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    stmts = [
+        f"""
         CREATE TABLE IF NOT EXISTS groups (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk},
             location TEXT NOT NULL,
             name TEXT NOT NULL,
             day_of_week TEXT NOT NULL,
             time_range TEXT NOT NULL,
             monthly_price INTEGER NOT NULL
-        );
-
+        )
+        """,
+        f"""
         CREATE TABLE IF NOT EXISTS students (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk},
             group_id INTEGER NOT NULL,
             child_name TEXT NOT NULL,
             child_age TEXT DEFAULT '',
@@ -59,26 +72,29 @@ def init_db() -> None:
             leave_date TEXT DEFAULT '',
             leave_reason TEXT DEFAULT '',
             last_paid_month TEXT DEFAULT '',
-            created_at TEXT NOT NULL,
-            FOREIGN KEY (group_id) REFERENCES groups(id)
-        );
-
+            created_at TEXT NOT NULL
+        )
+        """,
+        f"""
         CREATE TABLE IF NOT EXISTS attendance (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            id {pk},
             student_id INTEGER NOT NULL,
             group_id INTEGER NOT NULL,
             session_date TEXT NOT NULL,
             present INTEGER NOT NULL DEFAULT 1,
-            UNIQUE(student_id, session_date),
-            FOREIGN KEY (student_id) REFERENCES students(id)
-        );
-
+            UNIQUE(student_id, session_date)
+        )
+        """,
+        """
         CREATE TABLE IF NOT EXISTS coupons (
             code TEXT PRIMARY KEY,
             discount_percent INTEGER NOT NULL
-        );
-        """
-    )
+        )
+        """,
+    ]
+    for s in stmts:
+        cur.execute(s)
+    conn.commit()
 
     for col in ("emergency_name", "emergency_phone"):
         try:
@@ -86,24 +102,20 @@ def init_db() -> None:
         except sqlite3.OperationalError:
             pass
 
-    count = cur.execute("SELECT COUNT(*) FROM groups").fetchone()[0]
+    count = cur.execute("SELECT COUNT(*) AS cnt FROM groups").fetchone()["cnt"]
     if count == 0:
-        cur.executemany(
-            "INSERT INTO groups (location, name, day_of_week, time_range, monthly_price) VALUES (?, ?, ?, ?, ?)",
-            [
-                ("יפתח", "קבוצת גנים (4-6)", "שלישי", "16:30-17:15", 200),
-                ("יפתח", "קבוצת א׳-ג׳", "שלישי", "17:15-18:00", 200),
-                ("עמיר", "קבוצת גנים (4-6)", "חמישי", "16:45-17:30", 240),
-                ("עמיר", "קבוצת א׳-ג׳", "חמישי", "17:30-18:15", 240),
-                ("דפנה", "קבוצת בוגרים", "רביעי", "20:15-21:30", 260),
-            ],
-        )
-    coupon_count = cur.execute("SELECT COUNT(*) FROM coupons").fetchone()[0]
+        for g in [
+            ("יפתח", "קבוצת גנים (4-6)", "שלישי", "16:30-17:15", 200),
+            ("יפתח", "קבוצת א׳-ג׳", "שלישי", "17:15-18:00", 200),
+            ("עמיר", "קבוצת גנים (4-6)", "חמישי", "16:45-17:30", 240),
+            ("עמיר", "קבוצת א׳-ג׳", "חמישי", "17:30-18:15", 240),
+            ("דפנה", "קבוצת בוגרים", "רביעי", "20:15-21:30", 260),
+        ]:
+            cur.execute(_q("INSERT INTO groups (location, name, day_of_week, time_range, monthly_price) VALUES (?, ?, ?, ?, ?)"), g)
+    coupon_count = cur.execute("SELECT COUNT(*) AS cnt FROM coupons").fetchone()["cnt"]
     if coupon_count == 0:
-        cur.executemany(
-            "INSERT INTO coupons (code, discount_percent) VALUES (?, ?)",
-            [("סטודנט", 10), ("סופרמן", 15)],
-        )
+        for c in [("סטודנט", 10), ("סופרמן", 15)]:
+            cur.execute(_q("INSERT INTO coupons (code, discount_percent) VALUES (?, ?)"), c)
     conn.commit()
     conn.close()
 
@@ -277,14 +289,15 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             initial_payment_status = "trial" if plan_type == "trial" else "pending"
             now_iso = datetime.datetime.now().isoformat(timespec="seconds")
 
-            cur.execute(
-                """
+            insert_sql = """
                 INSERT INTO students (
                     group_id, child_name, child_age, parent_name, parent_phone, parent_email,
                     medical_notes, emergency_name, emergency_phone, photo_consent, terms_accepted,
                     plan_type, payment_status, status, created_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
-                """,
+            """ + (" RETURNING id" if DATABASE_URL else "")
+            cur.execute(
+                _q(insert_sql),
                 (
                     grp["id"],
                     data["child_name"].strip(),
@@ -302,7 +315,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                     now_iso,
                 ),
             )
-            student_id = cur.lastrowid
+            student_id = cur.fetchone()["id"] if DATABASE_URL else cur.lastrowid
             conn.commit()
             conn.close()
 
