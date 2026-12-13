@@ -188,6 +188,7 @@
             ${(s.payment_status === 'bank_transfer' || s.payment_status === 'pending' || s.payment_status === 'failed') ? `<button class="btn btn-green" onclick="issueReceipt(${s.id})">אשר תשלום + קבלה</button>` : ""}
             <a class="btn btn-wa" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', ')}">וואטסאפ</a>
             <button class="btn" onclick="markLeft(${s.id})">העבר לעוזבים</button>
+            <button class="btn btn-red" onclick="deleteStudent(${s.id}, '${s.child_name}')">מחק</button>
           </div>
         </div>
       `).join("") : "אין תלמידים פעילים עדיין.";
@@ -265,6 +266,16 @@
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
         body: JSON.stringify({ student_id: studentId, status: "active" }),
+      });
+      await loadStudents();
+    }
+
+    async function deleteStudent(studentId, name) {
+      if (!confirm(`למחוק את "${name}" לצמיתות?`)) return;
+      await fetch("/api/admin/delete-student", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ student_id: studentId }),
       });
       await loadStudents();
     }

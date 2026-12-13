@@ -418,6 +418,17 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
             return
 
+        if path == "/api/admin/delete-student":
+            data = self._read_json_body()
+            student_id = data.get("student_id")
+            conn = get_db()
+            conn.execute("DELETE FROM attendance WHERE student_id = ?", (student_id,))
+            conn.execute("DELETE FROM students WHERE id = ?", (student_id,))
+            conn.commit()
+            conn.close()
+            self._send_json({"ok": True})
+            return
+
         if path == "/api/admin/issue-receipt":
             data = self._read_json_body()
             student_id = data.get("student_id")
