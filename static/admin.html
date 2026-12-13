@@ -164,9 +164,10 @@
 
     async function loadStudents() {
       allStudents = await (await fetch("/api/admin/students", { headers: { "X-Admin-Password": adminPwd } })).json();
-      const active = allStudents.filter(s => s.status === "active");
+      const active = allStudents.filter(s => s.status === "active" && s.payment_status !== "pending");
+      const pending = allStudents.filter(s => s.status === "active" && s.payment_status === "pending");
       const left = allStudents.filter(s => s.status === "left");
-      const issues = active.filter(s => s.payment_status === "failed" || s.payment_status === "pending").length;
+      const issues = active.filter(s => s.payment_status === "failed").length;
       const absents = active.filter(s => s.consecutive_absences >= 2).length;
 
       document.getElementById("kpis").innerHTML = `

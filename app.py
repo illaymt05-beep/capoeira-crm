@@ -231,7 +231,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 """
                 SELECT s.id, s.child_name, s.parent_name, s.parent_phone, s.payment_status, s.plan_type
                 FROM students s
-                WHERE s.group_id = ? AND s.status = 'active'
+                WHERE s.group_id = ? AND s.status = 'active' AND s.payment_status != 'pending'
                 ORDER BY s.child_name
                 """,
                 (group_id,),
