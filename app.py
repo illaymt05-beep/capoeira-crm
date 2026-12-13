@@ -99,8 +99,9 @@ def init_db() -> None:
     for col in ("emergency_name", "emergency_phone"):
         try:
             cur.execute(f"ALTER TABLE students ADD COLUMN {col} TEXT DEFAULT ''")
-        except sqlite3.OperationalError:
-            pass
+            conn.commit()
+        except Exception:
+            conn.rollback()
 
     count = cur.execute("SELECT COUNT(*) AS cnt FROM groups").fetchone()["cnt"]
     if count == 0:
