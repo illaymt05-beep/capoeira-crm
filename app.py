@@ -8,6 +8,7 @@ import datetime
 import io
 import json
 import os
+import re
 import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -586,36 +587,148 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
 
         if path == "/api/admin/import-csv":
             data = self._read_json_body()
-            csv_text = data.get("csv", "")
+            raw_text = (data.get("csv") or "").strip()
             default_group_id = int(data.get("group_id", 1))
-            reader = csv.DictReader(io.StringIO(csv_text))
+            if not raw_text:
+                self._send_json({"ok": False, "imported": 0, "error": "לא הודבק טקסט לייבוא"}, 400)
+                return
+
+            first_line = raw_text.splitlines()[0]
+            delimiter = "\t" if "\t" in first_line else ","
+            rows = list(csv.reader(io.StringIO(raw_text), delimiter=delimiter))
+            rows = [r for r in rows if any(cell.strip() for cell in r)]
+            if not rows:
+                self._send_json({"ok": False, "imported": 0, "error": "לא נמצאו שורות"}, 400)
+                return
+
+            header_keywords = ("שם", "ילד", "הורה", "טלפון", "תאריך", "גיל", "קבוצה", "מייל", "חירום", "child", "parent", "phone")
+            first_joined = " ".join(rows[0]).lower()
+            if not any(k in first_joined for k in header_keywords):
+                self._send_json({
+                    "ok": False,
+                    "imported": 0,
+                    "error": "לא זוהתה שורת כותרות — סמני ב-Google Sheets גם את השורה הראשונה עם שמות העמודות (שם הילד, שם הורה וכו׳) והעתיקי שוב.",
+                })
+                return
+
+            headers = [h.strip() for h in rows[0]]
             conn = get_db()
-            cur = conn.cursor()
+            all_groups = [dict(g) for g in _fetchall(conn, "SELECT * FROM groups ORDER BY id")]
+
+            def split_name_phone(val: str):
+                m = re.search(r"(0\d[\d\-\s]{6,10}\d)", val)
+                if not m:
+                    return val.strip(" -–—,"), ""
+                phone_raw = re.sub(r"[\s\-]", "", m.group(1))
+                name_part = (val[:m.start()] + " " + val[m.end():]).strip(" -–—,\t")
+                return name_part, phone_raw
+
+            def detect_group_id(grp_text: str) -> int:
+                if not grp_text:
+                    return default_group_id
+                t = grp_text.strip()
+                loc = None
+                if "דפנה" in t or "בוגר" in t:
+                    loc = "דפנה"
+                elif "עמיר" in t:
+                    loc = "עמיר"
+                elif "יפתח" in t:
+                    loc = "יפתח"
+                if not loc:
+                    return default_group_id
+                loc_groups = [g for g in all_groups if g["location"] == loc]
+                if len(loc_groups) == 1:
+                    return loc_groups[0]["id"]
+                is_gan = any(k in t for k in ("גן", "גנים", "4-6", "4-5", "16:30", "16:45"))
+                is_school = any(k in t for k in ("א-ג", "א׳-ג׳", "א'-ג'", "כיתות", "17:15", "17:30"))
+                for g in loc_groups:
+                    if is_gan and "גנים" in g["name"]:
+                        return g["id"]
+                    if is_school and ("א" in g["name"] and "גנים" not in g["name"]):
+                        return g["id"]
+                return loc_groups[0]["id"] if loc_groups else default_group_id
+
             imported = 0
             now_iso = datetime.datetime.now().isoformat(timespec="seconds")
-            for row in reader:
-                child_name = (row.get("child_name") or row.get("שם הילד") or "").strip()
-                parent_name = (row.get("parent_name") or row.get("שם ההורה") or "הורה").strip()
-                parent_phone = (row.get("parent_phone") or row.get("טלפון") or "").strip()
+            for r in rows[1:]:
+                rec = {headers[i]: (r[i].strip() if i < len(r) else "") for i in range(len(headers))}
+                child_name = ""
+                child_age = ""
+                parent_name = ""
+                parent_phone = ""
+                parent_email = ""
+                emergency_name = ""
+                emergency_phone = ""
+                medical_notes = ""
+                group_text = ""
+                photo_consent = 0
+
+                for h, val in rec.items():
+                    if not val:
+                        continue
+                    hl = h.lower()
+                    if not child_name and (hl == "child_name" or "שם הילד" in h or "שם מתאמן" in h or "שם המשתתף" in h or h == "שם מלא"):
+                        child_name = val
+                    elif not child_age and (hl == "child_age" or "תאריך לידה" in h or h == "גיל"):
+                        child_age = val
+                    elif "קבוצה" in h or "סניף" in h or "מיקום" in h:
+                        group_text = val
+                    elif "חירום" in h or "איש קשר נוסף" in h:
+                        ename, ephone = split_name_phone(val)
+                        if ename and not emergency_name:
+                            emergency_name = ename
+                        if ephone and not emergency_phone:
+                            emergency_phone = ephone
+                    elif "הורה" in h or hl == "parent_name":
+                        pname, pphone = split_name_phone(val)
+                        if pname and not parent_name:
+                            parent_name = pname
+                        if pphone and not parent_phone:
+                            parent_phone = pphone
+                    elif ("טלפון" in h or "נייד" in h or hl == "parent_phone") and "חירום" not in h:
+                        _, pphone = split_name_phone(val)
+                        parent_phone = pphone or val
+                    elif "מייל" in h or "דוא" in h or hl == "parent_email" or ("@" in val and not parent_email):
+                        parent_email = val
+                    elif "צילום" in h or "תמונות" in h:
+                        if ("כן" in val or "מאשר" in val) and "לא" not in val:
+                            photo_consent = 1
+                    elif any(k in h for k in ("רפוא", "רגישו", "בריאות", "הערות", "אלרגי")) or hl == "medical_notes":
+                        medical_notes = (medical_notes + " | " + val).strip(" |") if medical_notes else val
+
                 if not child_name:
                     continue
+                if not parent_phone:
+                    for h, val in rec.items():
+                        if "חירום" not in h and val:
+                            _, pphone = split_name_phone(val)
+                            if pphone:
+                                parent_phone = pphone
+                                break
+                if not parent_name:
+                    parent_name = child_name
+
+                target_group_id = detect_group_id(group_text)
                 _exec(
                     conn,
                     """
                     INSERT INTO students (
                         group_id, child_name, child_age, parent_name, parent_phone, parent_email,
-                        medical_notes, photo_consent, terms_accepted, plan_type, payment_status,
-                        status, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 'bank_transfer', 'bank_transfer', 'active', ?)
+                        medical_notes, emergency_name, emergency_phone, photo_consent, terms_accepted,
+                        plan_type, payment_status, status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'bank_transfer', 'bank_transfer', 'active', ?)
                     """,
                     (
-                        default_group_id,
+                        target_group_id,
                         child_name,
-                        (row.get("child_age") or row.get("גיל") or "").strip(),
+                        child_age,
                         parent_name,
                         parent_phone,
-                        (row.get("parent_email") or row.get("אימייל") or "").strip(),
-                        (row.get("medical_notes") or row.get("הערות") or "").strip(),
+                        parent_email,
+                        medical_notes,
+                        emergency_name,
+                        emergency_phone,
+                        photo_consent,
                         now_iso,
                     ),
                 )

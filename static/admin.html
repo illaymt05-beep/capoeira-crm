@@ -87,13 +87,16 @@
 
     <div id="tab-import" class="hidden">
       <div class="card">
-        <h3 style="margin-top:0;">ייבוא תלמידים קיימים מ-Google Sheets (CSV)</h3>
-        <p style="font-size:0.9rem;color:var(--muted);">ייצאי את הגיליון שלך כ-CSV (כותרות נתמכות: <code>שם הילד, גיל, שם ההורה, טלפון, אימייל, הערות</code>) והדביקי כאן:</p>
+        <h3 style="margin-top:0;">ייבוא תלמידים ישירות מ-Google Sheets</h3>
+        <p style="font-size:0.9rem;color:var(--muted);">
+          פשוט סמני בגיליון ה-Google Sheets את הטבלה <strong>כולל שורת הכותרות העליונה</strong> (<code>Cmd + C</code>), והדביקי כאן (<code>Cmd + V</code>).<br />
+          אם בגיליון יש עמודת <code>קבוצה ושעה</code> המערכת תשייך כל תלמיד לקבוצה שלו אוטומטית (ואם אין — תשייך לקבוצת ברירת המחדל שתבחרי למטה):
+        </p>
         <div style="margin-bottom:10px;">
-          <label>שיוך לקבוצה:</label>
+          <label>קבוצת ברירת מחדל (למקרה שלא מצוינת קבוצה בשורה):</label>
           <select id="importGroup"></select>
         </div>
-        <textarea id="csvInput" rows="8" style="width:100%;margin-bottom:10px;" placeholder="שם הילד,גיל,שם ההורה,טלפון,אימייל,הערות&#10;אורי כהן,6,דנה כהן,0501234567,dana@example.com,"></textarea>
+        <textarea id="csvInput" rows="8" style="width:100%;margin-bottom:10px;" placeholder="הדביקי כאן ישירות מ-Google Sheets (כולל שורת הכותרות: שם הילד, תאריך לידה, קבוצה ושעה, שם הורה...)"></textarea>
         <button class="btn btn-primary" onclick="importCSV()">ייבא תלמידים</button>
         <span id="importMsg" style="margin-right:10px;font-weight:600;"></span>
       </div>
@@ -332,13 +335,23 @@
     async function importCSV() {
       const csv = document.getElementById("csvInput").value;
       const groupId = Number(document.getElementById("importGroup").value);
+      const msgEl = document.getElementById("importMsg");
+      msgEl.style.color = "#111827";
+      msgEl.textContent = "מייבא...";
       const res = await fetch("/api/admin/import-csv", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
         body: JSON.stringify({ csv, group_id: groupId }),
       });
       const data = await res.json();
-      document.getElementById("importMsg").textContent = `יובאו ${data.imported || 0} תלמידים בהצלחה!`;
+      if (data.error) {
+        msgEl.style.color = "#dc2626";
+        msgEl.textContent = data.error;
+      } else {
+        msgEl.style.color = "#166534";
+        msgEl.textContent = `יובאו ${data.imported || 0} תלמידים בהצלחה!`;
+        if (data.imported > 0) document.getElementById("csvInput").value = "";
+      }
       await loadStudents();
     }
   </script>
