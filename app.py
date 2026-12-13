@@ -1,0 +1,504 @@
+"""
+Capoeira CRM, Registration, Attendance & SUMIT Payment Server.
+Zero external dependencies — runs with standard Python 3 + SQLite.
+"""
+
+import csv
+import datetime
+import io
+import json
+import os
+import sqlite3
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+import sumit_client
+
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+STATIC_DIR = os.path.join(BASE_DIR, "static")
+DB_PATH = os.path.join(BASE_DIR, "capoeira.db")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "capoeira1234")
+
+
+def get_db() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def init_db() -> None:
+    conn = get_db()
+    cur = conn.cursor()
+    cur.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS groups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            location TEXT NOT NULL,
+            name TEXT NOT NULL,
+            day_of_week TEXT NOT NULL,
+            time_range TEXT NOT NULL,
+            monthly_price INTEGER NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS students (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            group_id INTEGER NOT NULL,
+            child_name TEXT NOT NULL,
+            child_age TEXT DEFAULT '',
+            parent_name TEXT NOT NULL,
+            parent_phone TEXT NOT NULL,
+            parent_email TEXT DEFAULT '',
+            medical_notes TEXT DEFAULT '',
+            emergency_name TEXT DEFAULT '',
+            emergency_phone TEXT DEFAULT '',
+            photo_consent INTEGER DEFAULT 0,
+            terms_accepted INTEGER DEFAULT 1,
+            plan_type TEXT NOT NULL DEFAULT 'monthly',
+            payment_status TEXT NOT NULL DEFAULT 'pending',
+            status TEXT NOT NULL DEFAULT 'active',
+            leave_date TEXT DEFAULT '',
+            leave_reason TEXT DEFAULT '',
+            last_paid_month TEXT DEFAULT '',
+            created_at TEXT NOT NULL,
+            FOREIGN KEY (group_id) REFERENCES groups(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS attendance (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            student_id INTEGER NOT NULL,
+            group_id INTEGER NOT NULL,
+            session_date TEXT NOT NULL,
+            present INTEGER NOT NULL DEFAULT 1,
+            UNIQUE(student_id, session_date),
+            FOREIGN KEY (student_id) REFERENCES students(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS coupons (
+            code TEXT PRIMARY KEY,
+            discount_percent INTEGER NOT NULL
+        );
+        """
+    )
+
+    for col in ("emergency_name", "emergency_phone"):
+        try:
+            cur.execute(f"ALTER TABLE students ADD COLUMN {col} TEXT DEFAULT ''")
+        except sqlite3.OperationalError:
+            pass
+
+    count = cur.execute("SELECT COUNT(*) FROM groups").fetchone()[0]
+    if count == 0:
+        cur.executemany(
+            "INSERT INTO groups (location, name, day_of_week, time_range, monthly_price) VALUES (?, ?, ?, ?, ?)",
+            [
+                ("יפתח", "קבוצת גנים (4-6)", "שלישי", "16:30-17:15", 200),
+                ("יפתח", "קבוצת א׳-ג׳", "שלישי", "17:15-18:00", 200),
+                ("עמיר", "קבוצת גנים (4-6)", "חמישי", "16:45-17:30", 240),
+                ("עמיר", "קבוצת א׳-ג׳", "חמישי", "17:30-18:15", 240),
+                ("דפנה", "קבוצת בוגרים", "רביעי", "20:15-21:30", 260),
+            ],
+        )
+    coupon_count = cur.execute("SELECT COUNT(*) FROM coupons").fetchone()[0]
+    if coupon_count == 0:
+        cur.executemany(
+            "INSERT INTO coupons (code, discount_percent) VALUES (?, ?)",
+            [("סטודנט", 10), ("סופרמן", 15)],
+        )
+    conn.commit()
+    conn.close()
+
+
+def get_consecutive_absences(cur: sqlite3.Cursor, student_id: int) -> int:
+    rows = cur.execute(
+        "SELECT present FROM attendance WHERE student_id = ? ORDER BY session_date DESC LIMIT 5",
+        (student_id,),
+    ).fetchall()
+    streak = 0
+    for r in rows:
+        if r["present"] == 0:
+            streak += 1
+        else:
+            break
+    return streak
+
+
+class CapoeiraHandler(BaseHTTPRequestHandler):
+    def _send_json(self, data, status: int = 200) -> None:
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_file(self, filepath: str, content_type: str) -> None:
+        if not os.path.isfile(filepath):
+            self.send_error(404, "Not Found")
+            return
+        with open(filepath, "rb") as f:
+            content = f.read()
+        self.send_response(200)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        self.wfile.write(content)
+
+    def _read_json_body(self) -> dict:
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length) if length > 0 else b"{}"
+        return json.loads(raw.decode("utf-8"))
+
+    def _is_admin(self) -> bool:
+        token = self.headers.get("X-Admin-Password", "")
+        return token == ADMIN_PASSWORD
+
+    def do_GET(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/" or path == "/index.html":
+            self._send_file(os.path.join(STATIC_DIR, "index.html"), "text/html; charset=utf-8")
+            return
+        if path == "/admin" or path == "/admin.html":
+            self._send_file(os.path.join(STATIC_DIR, "admin.html"), "text/html; charset=utf-8")
+            return
+        if path.startswith("/images/"):
+            filename = os.path.basename(path)
+            ext = os.path.splitext(filename)[1].lower()
+            ctype = "image/png" if ext == ".png" else "image/jpeg"
+            self._send_file(os.path.join(STATIC_DIR, "images", filename), ctype)
+            return
+
+        if path == "/api/groups":
+            conn = get_db()
+            rows = conn.execute("SELECT * FROM groups ORDER BY id").fetchall()
+            conn.close()
+            self._send_json([dict(r) for r in rows])
+            return
+
+        if path == "/api/check-coupon":
+            qs = parse_qs(parsed.query)
+            code = qs.get("code", [""])[0].strip()
+            conn = get_db()
+            row = conn.execute("SELECT code, discount_percent FROM coupons WHERE code = ?", (code,)).fetchone()
+            conn.close()
+            if row:
+                self._send_json({"valid": True, "code": row["code"], "discount_percent": row["discount_percent"]})
+            else:
+                self._send_json({"valid": False, "error": "קוד הנחה לא נמצא"}, 404)
+            return
+
+        if path == "/api/admin/students":
+            if not self._is_admin():
+                self._send_json({"error": "Unauthorized"}, 401)
+                return
+            conn = get_db()
+            cur = conn.cursor()
+            rows = cur.execute(
+                """
+                SELECT s.*, g.location, g.name AS group_name, g.monthly_price, g.day_of_week, g.time_range
+                FROM students s
+                JOIN groups g ON s.group_id = g.id
+                ORDER BY
+                    CASE WHEN s.payment_status = 'failed' THEN 0
+                         WHEN s.payment_status = 'pending' THEN 1
+                         ELSE 2 END,
+                    s.id DESC
+                """
+            ).fetchall()
+            result = []
+            for r in rows:
+                item = dict(r)
+                item["consecutive_absences"] = get_consecutive_absences(cur, r["id"])
+                result.append(item)
+            conn.close()
+            self._send_json(result)
+            return
+
+        if path == "/api/admin/attendance":
+            if not self._is_admin():
+                self._send_json({"error": "Unauthorized"}, 401)
+                return
+            qs = parse_qs(parsed.query)
+            group_id = qs.get("group_id", [""])[0]
+            session_date = qs.get("date", [datetime.date.today().isoformat()])[0]
+            if not group_id:
+                self._send_json({"error": "group_id required"}, 400)
+                return
+            conn = get_db()
+            cur = conn.cursor()
+            students = cur.execute(
+                """
+                SELECT s.id, s.child_name, s.parent_name, s.parent_phone, s.payment_status, s.plan_type
+                FROM students s
+                WHERE s.group_id = ? AND s.status = 'active'
+                ORDER BY s.child_name
+                """,
+                (group_id,),
+            ).fetchall()
+            att_rows = cur.execute(
+                "SELECT student_id, present FROM attendance WHERE group_id = ? AND session_date = ?",
+                (group_id, session_date),
+            ).fetchall()
+            att_map = {r["student_id"]: r["present"] for r in att_rows}
+            out = []
+            for s in students:
+                d = dict(s)
+                d["present"] = att_map.get(s["id"], None)
+                d["consecutive_absences"] = get_consecutive_absences(cur, s["id"])
+                out.append(d)
+            conn.close()
+            self._send_json(out)
+            return
+
+        self.send_error(404, "Not Found")
+
+    def do_POST(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+
+        if path == "/api/register":
+            data = self._read_json_body()
+            required = ["group_id", "child_name", "parent_name", "parent_phone", "plan_type"]
+            for field in required:
+                if not data.get(field):
+                    self._send_json({"error": f"חסר שדה חובה: {field}"}, 400)
+                    return
+
+            conn = get_db()
+            cur = conn.cursor()
+            grp = cur.execute("SELECT * FROM groups WHERE id = ?", (data["group_id"],)).fetchone()
+            if not grp:
+                conn.close()
+                self._send_json({"error": "קבוצה לא נמצאה"}, 404)
+                return
+
+            plan_type = data["plan_type"]  # 'trial' | 'monthly' | 'annual'
+            initial_payment_status = "trial" if plan_type == "trial" else "pending"
+            now_iso = datetime.datetime.now().isoformat(timespec="seconds")
+
+            cur.execute(
+                """
+                INSERT INTO students (
+                    group_id, child_name, child_age, parent_name, parent_phone, parent_email,
+                    medical_notes, emergency_name, emergency_phone, photo_consent, terms_accepted,
+                    plan_type, payment_status, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+                """,
+                (
+                    grp["id"],
+                    data["child_name"].strip(),
+                    data.get("child_age", "").strip(),
+                    data["parent_name"].strip(),
+                    data["parent_phone"].strip(),
+                    data.get("parent_email", "").strip(),
+                    data.get("medical_notes", "").strip(),
+                    data.get("emergency_name", "").strip(),
+                    data.get("emergency_phone", "").strip(),
+                    1 if data.get("photo_consent") else 0,
+                    1 if data.get("terms_accepted", True) else 0,
+                    plan_type,
+                    initial_payment_status,
+                    now_iso,
+                ),
+            )
+            student_id = cur.lastrowid
+            conn.commit()
+            conn.close()
+
+            if plan_type == "trial":
+                self._send_json({
+                    "ok": True,
+                    "student_id": student_id,
+                    "trial": True,
+                    "message": "ההרשמה לשיעור הניסיון התקבלה בהצלחה! נתראה באימון.",
+                })
+                return
+
+            amount = grp["monthly_price"] if plan_type == "monthly" else grp["monthly_price"] * 10
+            coupon_code = (data.get("coupon_code") or "").strip()
+            if coupon_code:
+                conn = get_db()
+                c_row = conn.execute("SELECT discount_percent FROM coupons WHERE code = ?", (coupon_code,)).fetchone()
+                conn.close()
+                if c_row:
+                    amount = round(amount * (100 - c_row["discount_percent"]) / 100)
+            desc = f"חוג קפוארה - {grp['location']} {grp['name']} ({'מנוי חודשי' if plan_type == 'monthly' else 'שנתי'})"
+            host = self.headers.get("Host", "localhost:8000")
+            scheme = "http"
+            payment_res = sumit_client.create_payment_page(
+                student_id=student_id,
+                parent_name=data["parent_name"],
+                parent_email=data.get("parent_email", ""),
+                parent_phone=data["parent_phone"],
+                description=desc,
+                amount=amount,
+                is_recurring=(plan_type == "monthly"),
+                redirect_url=f"{scheme}://{host}/",
+                webhook_url=f"{scheme}://{host}/api/sumit/webhook",
+            )
+            if payment_res.get("demo"):
+                conn = get_db()
+                conn.execute(
+                    "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
+                    (datetime.date.today().strftime("%Y-%m"), student_id),
+                )
+                conn.commit()
+                conn.close()
+
+            self._send_json({"ok": True, "student_id": student_id, **payment_res})
+            return
+
+        if path == "/api/sumit/webhook":
+            data = self._read_json_body()
+            ext_id = str(data.get("ExternalIdentifier", ""))
+            if ext_id.startswith("student_"):
+                student_id = int(ext_id.replace("student_", ""))
+                success = data.get("Status") == 0 or data.get("Success") is True
+                conn = get_db()
+                if success:
+                    conn.execute(
+                        "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
+                        (datetime.date.today().strftime("%Y-%m"), student_id),
+                    )
+                else:
+                    conn.execute("UPDATE students SET payment_status = 'failed' WHERE id = ?", (student_id,))
+                conn.commit()
+                conn.close()
+            self._send_json({"ok": True})
+            return
+
+        if not self._is_admin():
+            self._send_json({"error": "Unauthorized"}, 401)
+            return
+
+        if path == "/api/admin/attendance":
+            data = self._read_json_body()
+            student_id = data.get("student_id")
+            group_id = data.get("group_id")
+            session_date = data.get("date")
+            present = 1 if data.get("present") else 0
+            conn = get_db()
+            cur = conn.cursor()
+            cur.execute(
+                """
+                INSERT INTO attendance (student_id, group_id, session_date, present)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(student_id, session_date) DO UPDATE SET present = excluded.present
+                """,
+                (student_id, group_id, session_date, present),
+            )
+            conn.commit()
+            streak = get_consecutive_absences(cur, student_id)
+            conn.close()
+            self._send_json({"ok": True, "consecutive_absences": streak})
+            return
+
+        if path == "/api/admin/student-status":
+            data = self._read_json_body()
+            student_id = data.get("student_id")
+            conn = get_db()
+            if data.get("status") == "left":
+                conn.execute(
+                    "UPDATE students SET status = 'left', leave_date = ?, leave_reason = ? WHERE id = ?",
+                    (datetime.date.today().isoformat(), data.get("leave_reason", ""), student_id),
+                )
+            elif data.get("status") == "active":
+                conn.execute(
+                    "UPDATE students SET status = 'active', leave_date = '', leave_reason = '' WHERE id = ?",
+                    (student_id,),
+                )
+            if data.get("payment_status"):
+                conn.execute(
+                    "UPDATE students SET payment_status = ? WHERE id = ?",
+                    (data["payment_status"], student_id),
+                )
+            conn.commit()
+            conn.close()
+            self._send_json({"ok": True})
+            return
+
+        if path == "/api/admin/issue-receipt":
+            data = self._read_json_body()
+            student_id = data.get("student_id")
+            conn = get_db()
+            row = conn.execute(
+                """
+                SELECT s.*, g.location, g.name AS group_name, g.monthly_price
+                FROM students s JOIN groups g ON s.group_id = g.id
+                WHERE s.id = ?
+                """,
+                (student_id,),
+            ).fetchone()
+            if not row:
+                conn.close()
+                self._send_json({"error": "תלמיד לא נמצא"}, 404)
+                return
+
+            res = sumit_client.issue_bank_transfer_receipt(
+                parent_name=row["parent_name"],
+                parent_email=row["parent_email"],
+                parent_phone=row["parent_phone"],
+                description=f"חוג קפוארה - {row['location']} {row['group_name']} ({row['child_name']})",
+                amount=row["monthly_price"],
+            )
+            if not res.get("error"):
+                conn.execute(
+                    "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
+                    (datetime.date.today().strftime("%Y-%m"), student_id),
+                )
+                conn.commit()
+            conn.close()
+            self._send_json(res)
+            return
+
+        if path == "/api/admin/import-csv":
+            data = self._read_json_body()
+            csv_text = data.get("csv", "")
+            default_group_id = int(data.get("group_id", 1))
+            reader = csv.DictReader(io.StringIO(csv_text))
+            conn = get_db()
+            cur = conn.cursor()
+            imported = 0
+            now_iso = datetime.datetime.now().isoformat(timespec="seconds")
+            for row in reader:
+                child_name = (row.get("child_name") or row.get("שם הילד") or "").strip()
+                parent_name = (row.get("parent_name") or row.get("שם ההורה") or "הורה").strip()
+                parent_phone = (row.get("parent_phone") or row.get("טלפון") or "").strip()
+                if not child_name:
+                    continue
+                cur.execute(
+                    """
+                    INSERT INTO students (
+                        group_id, child_name, child_age, parent_name, parent_phone, parent_email,
+                        medical_notes, photo_consent, terms_accepted, plan_type, payment_status,
+                        status, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 1, 'bank_transfer', 'bank_transfer', 'active', ?)
+                    """,
+                    (
+                        default_group_id,
+                        child_name,
+                        (row.get("child_age") or row.get("גיל") or "").strip(),
+                        parent_name,
+                        parent_phone,
+                        (row.get("parent_email") or row.get("אימייל") or "").strip(),
+                        (row.get("medical_notes") or row.get("הערות") or "").strip(),
+                        now_iso,
+                    ),
+                )
+                imported += 1
+            conn.commit()
+            conn.close()
+            self._send_json({"ok": True, "imported": imported})
+            return
+
+        self.send_error(404, "Not Found")
+
+
+if __name__ == "__main__":
+    init_db()
+    port = int(os.environ.get("PORT", 8000))
+    server = ThreadingHTTPServer(("0.0.0.0", port), CapoeiraHandler)
+    print(f"Capoeira CRM running on http://localhost:{port}")
+    print(f"Admin panel: http://localhost:{port}/admin (password: {ADMIN_PASSWORD})")
+    server.serve_forever()
