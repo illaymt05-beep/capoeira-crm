@@ -87,8 +87,10 @@ def create_payment_page(
         ],
         "VATIncluded": True,
         "RedirectURL": redirect_url,
+        "CancelRedirectURL": redirect_url.split("?")[0] + "?cancelled=1",
         "IPNURL": webhook_url,
         "ExternalIdentifier": f"student_{student_id}",
+        "ExternalData": f"student_{student_id}",
     }
     if is_recurring:
         payload["Recurring"] = {

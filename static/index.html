@@ -224,7 +224,21 @@
       </div>
     </div>
 
-    <div class="form-card">
+    <div id="paymentSuccessCard" class="form-card" style="display:none;text-align:center;border:2px solid #16a34a;background:#f0fdf4;margin-bottom:24px;">
+      <div style="font-size:3rem;line-height:1;margin-bottom:10px;">🎉</div>
+      <h2 id="successTitle" style="margin:0 0 8px;color:#166534;font-size:1.6rem;">ההרשמה והתשלום התקבלו בהצלחה!</h2>
+      <p id="successBody" style="margin:0 auto 12px;max-width:520px;font-size:1.05rem;color:#14532d;">
+        תודה שנרשמתם לחוג קפוארה בהדרכת איליי מרום!<br />
+        הקבלה נשלחה אליכם אוטומטית למייל. נתראה באימון!
+      </p>
+      <div id="receiptNumBox" style="display:none;font-weight:700;color:#166534;margin-bottom:14px;"></div>
+      <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px;">
+        <a href="https://wa.me/972549130555" target="_blank" style="background:#25D366;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:700;">לכל שאלה בוואטסאפ: 054-9130555</a>
+        <button type="button" onclick="showFormAgain()" style="background:#fff;color:var(--dark);border:1px solid var(--dark);padding:11px 18px;border-radius:10px;font-weight:700;cursor:pointer;">רישום משתתף נוסף</button>
+      </div>
+    </div>
+
+    <div class="form-card" id="mainFormCard">
       <div class="form-header">
         <h2>טופס הרשמה לחוג / שיעור ניסיון</h2>
         <img src="/images/hero-roda.jpg" alt="אימון קפוארה" />
@@ -411,6 +425,32 @@
       submitBtn.textContent = "המשך לתשלום מאובטח בסאמיט";
     }
 
+    function showFormAgain() {
+      document.getElementById("paymentSuccessCard").style.display = "none";
+      document.getElementById("mainFormCard").style.display = "block";
+    }
+
+    (function checkPaymentRedirect() {
+      const params = new URLSearchParams(window.location.search);
+      const lower = {};
+      for (const [k, v] of params.entries()) lower[k.toLowerCase()] = v;
+      if (lower["cancelled"] === "1") {
+        alertBox.className = "alert err";
+        alertBox.textContent = "התשלום לא הושלם — ניתן לבצע את התשלום שוב מתחת.";
+        window.history.replaceState({}, document.title, window.location.pathname);
+      } else if (lower["paid"] === "1" || lower["demo_paid"] === "1" || lower["og-paymentid"] || lower["og-documentnumber"]) {
+        document.getElementById("paymentSuccessCard").style.display = "block";
+        document.getElementById("mainFormCard").style.display = "none";
+        if (lower["og-documentnumber"]) {
+          const rBox = document.getElementById("receiptNumBox");
+          rBox.style.display = "block";
+          rBox.textContent = "מספר קבלה: " + lower["og-documentnumber"];
+        }
+        window.scrollTo({ top: 0, behavior: "smooth" });
+        window.history.replaceState({}, document.title, window.location.pathname);
+      }
+    })();
+
     fetch("/api/groups")
       .then(r => r.json())
       .then(groups => {
@@ -465,10 +505,15 @@
           alertBox.className = "alert err";
           alertBox.textContent = data.error || "אירעה שגיאה בהרשמה";
         } else if (data.trial || data.demo) {
-          alertBox.className = "alert ok";
-          alertBox.textContent = data.message || "ההרשמה נקלטה בהצלחה!";
           document.getElementById("regForm").reset();
           updatePriceSummary();
+          document.getElementById("successTitle").textContent = data.trial ? "ההרשמה לשיעור הניסיון התקבלה בהצלחה!" : "ההרשמה והתשלום התקבלו בהצלחה!";
+          document.getElementById("successBody").innerHTML = data.trial
+            ? "תודה שנרשמתם לשיעור ניסיון בחוג קפוארה בהדרכת איליי מרום!<br />נתראה באימון הקרוב!"
+            : "תודה שנרשמתם לחוג קפוארה בהדרכת איליי מרום!<br />הקבלה נשלחה אליכם אוטומטית למייל. נתראה באימון!";
+          document.getElementById("paymentSuccessCard").style.display = "block";
+          document.getElementById("mainFormCard").style.display = "none";
+          window.scrollTo({ top: 0, behavior: "smooth" });
         } else if (data.payment_url) {
           window.location.href = data.payment_url;
         }

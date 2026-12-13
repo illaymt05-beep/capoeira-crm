@@ -191,6 +191,20 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
         path = parsed.path
 
         if path == "/" or path == "/index.html":
+            qs = {k.lower(): v[0] for k, v in parse_qs(parsed.query).items()}
+            sid = qs.get("student_id", "")
+            if sid.isdigit() and (qs.get("og-paymentid") or qs.get("og-documentnumber") or qs.get("og-customerid")):
+                try:
+                    conn = get_db()
+                    _exec(
+                        conn,
+                        "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
+                        (datetime.date.today().strftime("%Y-%m"), int(sid)),
+                    )
+                    conn.commit()
+                    conn.close()
+                except Exception:
+                    pass
             self._send_file(os.path.join(STATIC_DIR, "index.html"), "text/html; charset=utf-8")
             return
         if path == "/admin" or path == "/admin.html":
@@ -372,8 +386,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 description=desc,
                 amount=amount,
                 is_recurring=(plan_type == "monthly"),
-                redirect_url=f"{scheme}://{host}/",
-                webhook_url=f"{scheme}://{host}/api/sumit/webhook",
+                redirect_url=f"{scheme}://{host}/?paid=1&student_id={student_id}",
+                webhook_url=f"{scheme}://{host}/api/sumit/webhook?student_id={student_id}",
             )
             if payment_res.get("demo"):
                 conn = get_db()
@@ -389,6 +403,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/sumit/webhook":
+            qs_url = parse_qs(parsed.query)
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else ""
             ctype = self.headers.get("Content-Type", "")
@@ -399,14 +414,30 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 try:
                     data = json.loads(raw) if raw else {}
                 except Exception:
-                    data = {}
-            ext_id = str(data.get("ExternalIdentifier", ""))
-            if ext_id.startswith("student_"):
-                student_id = int(ext_id.replace("student_", ""))
+                    qs = parse_qs(raw)
+                    data = {k: v[0] for k, v in qs.items()} if qs else {}
+
+            student_id = None
+            if qs_url.get("student_id"):
+                try:
+                    student_id = int(qs_url["student_id"][0])
+                except ValueError:
+                    student_id = None
+            if not student_id:
+                ext_id = str(data.get("ExternalData") or data.get("ExternalIdentifier") or "")
+                if ext_id.startswith("student_"):
+                    try:
+                        student_id = int(ext_id.replace("student_", ""))
+                    except ValueError:
+                        student_id = None
+
+            if student_id:
                 status_val = data.get("Status")
-                success = str(status_val) == "0" or data.get("Success") is True or str(data.get("Success")).lower() == "true"
+                explicit_fail = (status_val is not None and str(status_val) not in ("0", "Success", "True", "true")) or (
+                    data.get("Success") is False or str(data.get("Success")).lower() == "false"
+                )
                 conn = get_db()
-                if success:
+                if not explicit_fail:
                     _exec(
                         conn,
                         "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
@@ -500,8 +531,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 description=f"חוג קפוארה - {row['location']} {row['group_name']} ({row['child_name']})",
                 amount=row["monthly_price"],
                 is_recurring=True,
-                redirect_url=f"{scheme}://{host}/",
-                webhook_url=f"{scheme}://{host}/api/sumit/webhook",
+                redirect_url=f"{scheme}://{host}/?paid=1&student_id={student_id}",
+                webhook_url=f"{scheme}://{host}/api/sumit/webhook?student_id={student_id}",
             )
             self._send_json(res)
             return
