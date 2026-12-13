@@ -187,6 +187,7 @@
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
             ${(s.payment_status === 'bank_transfer' || s.payment_status === 'pending' || s.payment_status === 'failed') ? `<button class="btn btn-green" onclick="issueReceipt(${s.id})">אשר תשלום + קבלה</button>` : ""}
+            <button class="btn" onclick="copyPaymentLink(${s.id})">קישור לתשלום</button>
             <a class="btn btn-wa" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', ')}">וואטסאפ</a>
             <button class="btn" onclick="markLeft(${s.id})">העבר לעוזבים</button>
             <button class="btn btn-red" onclick="deleteStudent(${s.id}, '${s.child_name}')">מחק</button>
@@ -269,6 +270,23 @@
         body: JSON.stringify({ student_id: studentId, status: "active" }),
       });
       await loadStudents();
+    }
+
+    async function copyPaymentLink(studentId) {
+      const res = await fetch("/api/admin/payment-link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ student_id: studentId }),
+      });
+      const data = await res.json();
+      if (data.error) { alert(data.error); return; }
+      const url = data.payment_url;
+      try {
+        await navigator.clipboard.writeText(url);
+        alert("קישור התשלום הועתק! אפשר להדביק ולשלוח להורה בוואטסאפ.");
+      } catch {
+        prompt("העתיקי את קישור התשלום ושלחי להורה:", url);
+      }
     }
 
     async function deleteStudent(studentId, name) {

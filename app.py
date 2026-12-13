@@ -418,6 +418,38 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             self._send_json({"ok": True})
             return
 
+        if path == "/api/admin/payment-link":
+            data = self._read_json_body()
+            student_id = data.get("student_id")
+            conn = get_db()
+            row = conn.execute(
+                """
+                SELECT s.*, g.location, g.name AS group_name, g.monthly_price
+                FROM students s JOIN groups g ON s.group_id = g.id
+                WHERE s.id = ?
+                """,
+                (student_id,),
+            ).fetchone()
+            conn.close()
+            if not row:
+                self._send_json({"error": "תלמיד לא נמצא"}, 404)
+                return
+            host = self.headers.get("Host", "capoeira-crm.onrender.com")
+            scheme = "https" if "onrender.com" in host else "http"
+            res = sumit_client.create_payment_page(
+                student_id=student_id,
+                parent_name=row["parent_name"],
+                parent_email=row["parent_email"],
+                parent_phone=row["parent_phone"],
+                description=f"חוג קפוארה - {row['location']} {row['group_name']} ({row['child_name']})",
+                amount=row["monthly_price"],
+                is_recurring=True,
+                redirect_url=f"{scheme}://{host}/",
+                webhook_url=f"{scheme}://{host}/api/sumit/webhook",
+            )
+            self._send_json(res)
+            return
+
         if path == "/api/admin/delete-student":
             data = self._read_json_body()
             student_id = data.get("student_id")
