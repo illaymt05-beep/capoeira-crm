@@ -70,6 +70,7 @@
     <div id="tab-students">
       <div class="kpis" id="kpis"></div>
       <div class="card" id="studentsList">טוען...</div>
+      <div class="card" id="pendingList" style="display:none;margin-top:16px;border-color:#fde68a;background:#fffbeb;"></div>
     </div>
 
     <div id="tab-attendance" class="hidden">
@@ -195,6 +196,26 @@
         </div>
       `).join("") : "אין תלמידים פעילים עדיין.";
 
+      const pendingBox = document.getElementById("pendingList");
+      if (pending.length) {
+        pendingBox.style.display = "block";
+        pendingBox.innerHTML = `<h3 style="margin-top:0;">ממתינים לאישור תשלום (${pending.length})</h3>` + pending.map(s => `
+          <div class="row">
+            <div>
+              <strong>${s.child_name}</strong> (${s.location} — ${s.group_name})
+              <span class="badge b-pending">ממתין</span>
+              <div style="font-size:0.85rem;color:var(--muted);">הורה: ${s.parent_name} | ${s.parent_phone}</div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn btn-green" onclick="markPaid(${s.id})">סמן כשולם</button>
+              <button class="btn btn-red" onclick="deleteStudent(${s.id}, '${s.child_name}')">מחק</button>
+            </div>
+          </div>
+        `).join("");
+      } else {
+        pendingBox.style.display = "none";
+      }
+
       document.getElementById("leftList").innerHTML = left.length ? left.map(s => `
         <div class="row">
           <div>
@@ -287,6 +308,15 @@
       } catch {
         prompt("העתיקי את קישור התשלום ושלחי להורה:", url);
       }
+    }
+
+    async function markPaid(studentId) {
+      await fetch("/api/admin/student-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ student_id: studentId, payment_status: "paid" }),
+      });
+      await loadStudents();
     }
 
     async function deleteStudent(studentId, name) {

@@ -325,7 +325,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                     amount = round(amount * (100 - c_row["discount_percent"]) / 100)
             desc = f"חוג קפוארה - {grp['location']} {grp['name']} ({'מנוי חודשי' if plan_type == 'monthly' else 'שנתי'})"
             host = self.headers.get("Host", "localhost:8000")
-            scheme = "http"
+            scheme = "https" if "onrender.com" in host else "http"
             payment_res = sumit_client.create_payment_page(
                 student_id=student_id,
                 parent_name=data["parent_name"],
@@ -350,11 +350,22 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             return
 
         if path == "/api/sumit/webhook":
-            data = self._read_json_body()
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length).decode("utf-8", errors="replace") if length > 0 else ""
+            ctype = self.headers.get("Content-Type", "")
+            if "application/x-www-form-urlencoded" in ctype:
+                qs = parse_qs(raw)
+                data = {k: v[0] for k, v in qs.items()}
+            else:
+                try:
+                    data = json.loads(raw) if raw else {}
+                except Exception:
+                    data = {}
             ext_id = str(data.get("ExternalIdentifier", ""))
             if ext_id.startswith("student_"):
                 student_id = int(ext_id.replace("student_", ""))
-                success = data.get("Status") == 0 or data.get("Success") is True
+                status_val = data.get("Status")
+                success = str(status_val) == "0" or data.get("Success") is True or str(data.get("Success")).lower() == "true"
                 conn = get_db()
                 if success:
                     conn.execute(
