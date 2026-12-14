@@ -80,25 +80,38 @@ def create_payment_page(
     parent_name: str,
     parent_email: str,
     parent_phone: str,
-    description: str,
-    amount: float,
+    description: str = "",
+    amount: float = 0,
+    items: list = None,
     is_recurring: bool,
     redirect_url: str,
     webhook_url: str = "",
+    student_ids_csv: str = "",
 ) -> dict:
     """
-    Create a hosted SUMIT payment page URL.
+    Create a hosted SUMIT payment page URL (supports single item or multiple sibling items).
     When PreventSavingPaymentMethod is False (for recurring monthly plans),
     SUMIT saves the credit card as the active payment method on the Customer
     so we can schedule the monthly recurring subscription starting on the 1st.
     """
+    ids_param = student_ids_csv or str(student_id)
     if not is_configured():
         base_redirect = redirect_url.split("?")[0]
         return {
             "demo": True,
-            "payment_url": f"{base_redirect}?demo_paid=1&student_id={student_id}",
+            "payment_url": f"{base_redirect}?demo_paid=1&student_ids={ids_param}",
             "message": "מצב הדגמה (ללא מפתחות סאמיט) — התשלום והוראת הקבע סומנו כהצלחה לבדיקה",
         }
+
+    line_items = items if items else [{"description": description, "amount": amount}]
+    sumit_items = [
+        {
+            "Item": {"Name": it["description"]},
+            "Quantity": 1,
+            "UnitPrice": float(it["amount"]),
+        }
+        for it in line_items
+    ]
 
     cancel_url = redirect_url.split("?")[0] + "?cancelled=1"
     payload = {
@@ -108,17 +121,11 @@ def create_payment_page(
             "Phone": parent_phone,
             "SearchMode": 0,  # Automatic customer matching/creation
         },
-        "Items": [
-            {
-                "Item": {"Name": description},
-                "Quantity": 1,
-                "UnitPrice": float(amount),
-            }
-        ],
+        "Items": sumit_items,
         "VATIncluded": True,
         "RedirectURL": redirect_url,
         "CancelRedirectURL": cancel_url,
-        "ExternalIdentifier": f"student_{student_id}",
+        "ExternalIdentifier": f"students_{ids_param}",
         "UpdateCustomerOnSuccess": True,
         "PreventSavingPaymentMethod": not is_recurring,
     }
@@ -148,42 +155,52 @@ def get_payment(payment_id: int) -> dict:
 def create_recurring_subscription(
     *,
     customer_id: int,
-    description: str,
-    amount: float,
+    description: str = "",
+    amount: float = 0,
+    items: list = None,
     date_start: str,
     recurrence: int,
 ) -> dict:
     """
-    Create a monthly recurring charge (הוראת קבע) in SUMIT using the customer's
+    Create monthly recurring charge(s) (הוראת קבע) in SUMIT using the customer's
     saved active payment method, starting on date_start (YYYY-MM-01) for `recurrence` months
-    (automatically ending in July).
+    (automatically ending in July). Supports single or multiple sibling items.
     """
     if recurrence <= 0:
         return {"ok": True, "skipped": True, "reason": "No remaining months until July"}
 
+    line_items = items if items else [{"description": description, "amount": amount}]
     if not is_configured():
-        return {"ok": True, "demo": True, "recurring_id": "DEMO-REC-1"}
+        return {
+            "ok": True,
+            "demo": True,
+            "recurring_id": "DEMO-REC-1",
+            "recurring_ids": [f"DEMO-REC-{i+1}" for i in range(len(line_items))],
+        }
+
+    sumit_rec_items = [
+        {
+            "Item": {
+                "Name": it["description"],
+                "Duration_Months": 1,
+                "Duration_Days": 0,
+            },
+            "Quantity": 1,
+            "UnitPrice": float(it["amount"]),
+            "Date_Start": date_start,
+            "Duration_Months": 1,
+            "Duration_Days": 0,
+            "Recurrence": int(recurrence),
+            "Description": it["description"],
+        }
+        for it in line_items
+    ]
 
     payload = {
         "Customer": {
             "ID": int(customer_id),
         },
-        "Items": [
-            {
-                "Item": {
-                    "Name": description,
-                    "Duration_Months": 1,
-                    "Duration_Days": 0,
-                },
-                "Quantity": 1,
-                "UnitPrice": float(amount),
-                "Date_Start": date_start,
-                "Duration_Months": 1,
-                "Duration_Days": 0,
-                "Recurrence": int(recurrence),
-                "Description": description,
-            }
-        ],
+        "Items": sumit_rec_items,
         "VATIncluded": True,
         "OnlyDocument": False,
         "UpdateCustomerByEmail": True,
@@ -192,10 +209,11 @@ def create_recurring_subscription(
     res = _post("/billing/recurring/charge/", payload)
     data = res.get("Data") or {}
     if res.get("Status") == 0:
-        rec_ids = data.get("RecurringCustomerItemIDs") or []
+        rec_ids = [str(x) for x in (data.get("RecurringCustomerItemIDs") or [])]
         return {
             "ok": True,
-            "recurring_id": str(rec_ids[0]) if rec_ids else "",
+            "recurring_id": rec_ids[0] if rec_ids else "",
+            "recurring_ids": rec_ids,
             "customer_id": str(data.get("CustomerID") or customer_id),
         }
     return {

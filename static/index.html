@@ -289,6 +289,19 @@
           </div>
         </div>
 
+        <div class="field">
+          <label>הערות רפואיות / רגישויות (אם יש)</label>
+          <textarea id="medical_notes" rows="2" placeholder="אלרגיות, אסטמה או כל דבר שחשוב שאדע..."></textarea>
+        </div>
+
+        <div id="siblingsContainer"></div>
+
+        <div id="addSiblingWrap" style="margin:0 0 18px;">
+          <button type="button" onclick="addSiblingRow()" style="background:#fffbeb;color:var(--dark);border:1.5px dashed #d97706;padding:10px 16px;border-radius:10px;font-weight:700;cursor:pointer;width:100%;font-size:0.95rem;">
+            + הוספת אח/ות נוסף/ת באותה הרשמה
+          </button>
+        </div>
+
         <div class="grid-2">
           <div class="field" id="parentNameField">
             <label>שם ההורה *</label>
@@ -314,11 +327,6 @@
             <label>איש קשר נוסף למקרה חירום — טלפון *</label>
             <input type="tel" id="emergency_phone" required placeholder="050-0000000" />
           </div>
-        </div>
-
-        <div class="field">
-          <label>הערות רפואיות / רגישויות (אם יש)</label>
-          <textarea id="medical_notes" rows="2" placeholder="אלרגיות, אסטמה או כל דבר שחשוב שאדע..."></textarea>
         </div>
 
         <div class="checkbox-row">
@@ -408,6 +416,56 @@
       updatePriceSummary();
     }
 
+    let siblingCounter = 0;
+
+    function groupOptionsHtml() {
+      return groupsData
+        .filter(g => !g.name.includes("בוגרים"))
+        .map(g => `<option value="${g.id}">${g.location} — ${g.name} (יום ${g.day_of_week} ${g.time_range})</option>`)
+        .join("");
+    }
+
+    function addSiblingRow() {
+      siblingCounter += 1;
+      const idx = siblingCounter;
+      const div = document.createElement("div");
+      div.className = "sibling-card";
+      div.id = `sibling_${idx}`;
+      div.style.cssText = "background:#fffdf7;border:1.5px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px;";
+      div.innerHTML = `
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <strong style="color:var(--dark);">פרטי אח/ות נוסף/ת</strong>
+          <button type="button" onclick="removeSiblingRow(${idx})" style="background:none;border:none;color:#dc2626;font-weight:700;cursor:pointer;">✕ הסרה</button>
+        </div>
+        <div class="field">
+          <label>בחירת קבוצה ומיקום *</label>
+          <select class="sib-group" onchange="updatePriceSummary()" required>${groupOptionsHtml()}</select>
+        </div>
+        <div class="grid-2">
+          <div class="field">
+            <label>שם הילד/ה *</label>
+            <input type="text" class="sib-name" required placeholder="שם הילד/ה" />
+          </div>
+          <div class="field">
+            <label>תאריך לידה *</label>
+            <input type="date" class="sib-age" required />
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label>הערות רפואיות / רגישויות (אם יש)</label>
+          <textarea class="sib-med" rows="1" placeholder="אלרגיות, אסטמה..."></textarea>
+        </div>
+      `;
+      document.getElementById("siblingsContainer").appendChild(div);
+      updatePriceSummary();
+    }
+
+    function removeSiblingRow(idx) {
+      const el = document.getElementById(`sibling_${idx}`);
+      if (el) el.remove();
+      updatePriceSummary();
+    }
+
     function updatePriceSummary() {
       const grp = groupsData.find(g => String(g.id) === String(groupSelect.value));
       const isAdult = grp && grp.name.includes("בוגרים");
@@ -417,6 +475,8 @@
       document.getElementById("emergencyFields").style.display = isAdult ? "none" : "grid";
       document.getElementById("emergency_name").required = !isAdult;
       document.getElementById("emergency_phone").required = !isAdult;
+      document.getElementById("addSiblingWrap").style.display = isAdult ? "none" : "block";
+      if (isAdult) document.getElementById("siblingsContainer").innerHTML = "";
 
       const alreadyPaidBox = document.getElementById("alreadyPaidBox");
       if (!grp || selectedPlan === "trial") {
@@ -429,8 +489,22 @@
       alreadyPaidBox.style.display = selectedPlan === "monthly" ? "flex" : "none";
       couponBox.style.display = "block";
       priceSummary.style.display = "block";
-      const base = selectedPlan === "monthly" ? grp.monthly_price : grp.monthly_price * 10;
-      const finalPrice = activeCoupon ? Math.round(base * (100 - activeCoupon.discount_percent) / 100) : base;
+
+      const selectedGroupIds = [String(groupSelect.value)];
+      document.querySelectorAll(".sib-group").forEach(sel => selectedGroupIds.push(String(sel.value)));
+
+      let totalBase = 0;
+      let totalFinal = 0;
+      selectedGroupIds.forEach(gid => {
+        const g = groupsData.find(x => String(x.id) === gid);
+        if (!g) return;
+        const b = selectedPlan === "monthly" ? g.monthly_price : g.monthly_price * 10;
+        const f = activeCoupon ? Math.round(b * (100 - activeCoupon.discount_percent) / 100) : b;
+        totalBase += b;
+        totalFinal += f;
+      });
+
+      const countTxt = selectedGroupIds.length > 1 ? ` עבור ${selectedGroupIds.length} אחים` : "";
       const alreadyPaid = selectedPlan === "monthly" && document.getElementById("already_paid_current").checked;
       const label = selectedPlan === "monthly" ? (alreadyPaid ? "תשלום חודשי — עבור החודש הבא" : "תשלום חודשי") : "תשלום שנתי";
       const unit = selectedPlan === "monthly" ? " לחודש" : "";
@@ -438,9 +512,9 @@
         ? `<div style="font-size:0.84rem;font-weight:500;margin-top:4px;color:#3b1f0e;">הוראת קבע אוטומטית ב-1 לכל חודש עד סוף יולי</div>`
         : "";
       if (activeCoupon) {
-        priceSummary.innerHTML = `סכום לחיוב (${label}): <span style="text-decoration:line-through;color:#6b7280;margin-left:6px;">${base} ₪</span> ${finalPrice} ₪${unit}${subNote}`;
+        priceSummary.innerHTML = `סכום לחיוב${countTxt} (${label}): <span style="text-decoration:line-through;color:#6b7280;margin-left:6px;">${totalBase} ₪</span> ${totalFinal} ₪${unit}${subNote}`;
       } else {
-        priceSummary.innerHTML = `סכום לחיוב (${label}): ${finalPrice} ₪${unit}${subNote}`;
+        priceSummary.innerHTML = `סכום לחיוב${countTxt} (${label}): ${totalFinal} ₪${unit}${subNote}`;
       }
       submitBtn.textContent = "המשך לתשלום מאובטח בסאמיט";
     }
@@ -498,9 +572,27 @@
       alertBox.textContent = "";
       submitBtn.disabled = true;
 
+      const childrenList = [
+        {
+          group_id: Number(groupSelect.value),
+          child_name: document.getElementById("child_name").value,
+          child_age: document.getElementById("child_age").value,
+          medical_notes: document.getElementById("medical_notes").value,
+        },
+      ];
+      document.querySelectorAll(".sibling-card").forEach(card => {
+        childrenList.push({
+          group_id: Number(card.querySelector(".sib-group").value),
+          child_name: card.querySelector(".sib-name").value,
+          child_age: card.querySelector(".sib-age").value,
+          medical_notes: card.querySelector(".sib-med").value,
+        });
+      });
+
       const payload = {
         group_id: Number(groupSelect.value),
         plan_type: selectedPlan,
+        children: childrenList,
         child_name: document.getElementById("child_name").value,
         child_age: document.getElementById("child_age").value,
         parent_name: document.getElementById("parent_name").value || document.getElementById("child_name").value,
@@ -527,6 +619,7 @@
           alertBox.textContent = data.error || "אירעה שגיאה בהרשמה";
         } else if (data.trial || data.demo) {
           document.getElementById("regForm").reset();
+          document.getElementById("siblingsContainer").innerHTML = "";
           updatePriceSummary();
           document.getElementById("successTitle").textContent = data.trial ? "ההרשמה לשיעור הניסיון התקבלה בהצלחה!" : "ההרשמה והתשלום התקבלו בהצלחה!";
           document.getElementById("successBody").innerHTML = data.trial

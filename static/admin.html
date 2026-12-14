@@ -69,6 +69,26 @@
 
     <div id="tab-students">
       <div class="kpis" id="kpis"></div>
+      <div style="margin-bottom:12px;">
+        <button class="btn btn-primary" onclick="document.getElementById('manualAddCard').classList.toggle('hidden')">+ הוספת תלמיד/ה ידנית</button>
+      </div>
+      <div id="manualAddCard" class="card hidden" style="background:#fffdf7;border-color:#fde68a;">
+        <h3 style="margin-top:0;">הוספת תלמיד/ה ידנית</h3>
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin-bottom:10px;">
+          <input type="text" id="mChildName" placeholder="שם הילד/ה *" />
+          <select id="mGroup"></select>
+          <input type="text" id="mParentName" placeholder="שם ההורה" />
+          <input type="tel" id="mParentPhone" placeholder="טלפון הורה" />
+          <input type="email" id="mParentEmail" placeholder="אימייל הורה" />
+          <select id="mPayStatus">
+            <option value="pending">ממתין לתשלום</option>
+            <option value="paid">שולם (ללא הפקת קבלה)</option>
+            <option value="bank_transfer">העברה בנקאית</option>
+            <option value="trial">שיעור ניסיון</option>
+          </select>
+        </div>
+        <button class="btn btn-green" onclick="addManualStudent()">שמור תלמיד/ה</button>
+      </div>
       <div class="card" id="studentsList">טוען...</div>
       <div class="card" id="pendingList" style="display:none;margin-top:16px;border-color:#fde68a;background:#fffbeb;"></div>
     </div>
@@ -137,6 +157,7 @@
       const opts = groups.map(g => `<option value="${g.id}">${g.location} — ${g.name}</option>`).join("");
       document.getElementById("attGroup").innerHTML = opts;
       document.getElementById("importGroup").innerHTML = opts;
+      document.getElementById("mGroup").innerHTML = opts;
       document.getElementById("attDate").value = new Date().toISOString().slice(0, 10);
       await loadStudents();
       await loadAttendance();
@@ -181,17 +202,21 @@
         <div class="kpi"><div class="num">${left.length}</div><div class="lbl">מאגר עוזבים</div></div>
       `;
 
+      const groupSelectFor = (s) => `<select onchange="changeStudentGroup(${s.id}, this.value)" style="padding:3px 6px;font-size:0.82rem;margin-right:4px;">` +
+        groups.map(g => `<option value="${g.id}" ${g.id === s.group_id ? 'selected' : ''}>${g.location} — ${g.name}</option>`).join("") +
+        `</select>`;
+
       document.getElementById("studentsList").innerHTML = active.length ? active.map(s => `
         <div class="row">
           <div>
-            <strong>${s.child_name}</strong> (${s.location} — ${s.group_name})
+            <strong>${s.child_name}</strong> ${groupSelectFor(s)}
             ${payBadge(s)}
             ${s.sumit_recurring_id ? `<span class="badge b-paid">🔄 הו"ק פעילה עד יולי</span>` : ""}
             ${s.consecutive_absences >= 2 ? `<span class="badge b-warn">⚠️ החסיר ${s.consecutive_absences} ברציפות</span>` : ""}
             <div style="font-size:0.85rem;color:var(--muted);">הורה: ${s.parent_name} | ${s.parent_phone} ${s.medical_notes ? "| רפואי: " + s.medical_notes : ""}</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${(s.payment_status === 'bank_transfer' || s.payment_status === 'pending' || s.payment_status === 'failed') ? `<button class="btn btn-green" onclick="issueReceipt(${s.id})">אשר תשלום + קבלה</button>` : ""}
+            ${(s.payment_status === 'bank_transfer' || s.payment_status === 'pending' || s.payment_status === 'failed') ? `<button class="btn btn-green" onclick="issueReceipt(${s.id})">אשר תשלום + קבלה</button><button class="btn" onclick="markPaid(${s.id})">סמן כשולם</button>` : ""}
             <button class="btn" onclick="copyPaymentLink(${s.id})">קישור לתשלום</button>
             <a class="btn btn-wa" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', ')}">וואטסאפ</a>
             <button class="btn" onclick="markLeft(${s.id})">העבר לעוזבים</button>
@@ -206,11 +231,12 @@
         pendingBox.innerHTML = `<h3 style="margin-top:0;">ממתינים לאישור תשלום (${pending.length})</h3>` + pending.map(s => `
           <div class="row">
             <div>
-              <strong>${s.child_name}</strong> (${s.location} — ${s.group_name})
+              <strong>${s.child_name}</strong> ${groupSelectFor(s)}
               <span class="badge b-pending">ממתין</span>
               <div style="font-size:0.85rem;color:var(--muted);">הורה: ${s.parent_name} | ${s.parent_phone}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <button class="btn" onclick="copyPaymentLink(${s.id})">קישור לתשלום</button>
               <button class="btn btn-green" onclick="markPaid(${s.id})">סמן כשולם</button>
               <button class="btn btn-red" onclick="deleteStudent(${s.id}, '${s.child_name}')">מחק</button>
             </div>
@@ -316,6 +342,37 @@
       } catch {
         prompt("העתיקי את קישור התשלום ושלחי להורה:", url);
       }
+    }
+
+    async function changeStudentGroup(studentId, newGroupId) {
+      await fetch("/api/admin/student-status", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify({ student_id: studentId, group_id: Number(newGroupId) }),
+      });
+      await loadStudents();
+      await loadAttendance();
+    }
+
+    async function addManualStudent() {
+      const child_name = document.getElementById("mChildName").value.trim();
+      if (!child_name) { alert("נא להזין שם תלמיד/ה"); return; }
+      const payload = {
+        child_name,
+        group_id: Number(document.getElementById("mGroup").value),
+        parent_name: document.getElementById("mParentName").value.trim(),
+        parent_phone: document.getElementById("mParentPhone").value.trim(),
+        parent_email: document.getElementById("mParentEmail").value.trim(),
+        payment_status: document.getElementById("mPayStatus").value,
+      };
+      await fetch("/api/admin/add-student", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+        body: JSON.stringify(payload),
+      });
+      document.getElementById("mChildName").value = "";
+      document.getElementById("manualAddCard").classList.add("hidden");
+      await loadStudents();
     }
 
     async function markPaid(studentId) {
