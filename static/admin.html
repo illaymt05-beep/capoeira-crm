@@ -186,6 +186,7 @@
           <div>
             <strong>${s.child_name}</strong> (${s.location} — ${s.group_name})
             ${payBadge(s)}
+            ${s.sumit_recurring_id ? `<span class="badge b-paid">🔄 הו"ק פעילה עד יולי</span>` : ""}
             ${s.consecutive_absences >= 2 ? `<span class="badge b-warn">⚠️ החסיר ${s.consecutive_absences} ברציפות</span>` : ""}
             <div style="font-size:0.85rem;color:var(--muted);">הורה: ${s.parent_name} | ${s.parent_phone} ${s.medical_notes ? "| רפואי: " + s.medical_notes : ""}</div>
           </div>
@@ -277,13 +278,17 @@
     }
 
     async function markLeft(studentId) {
-      const reason = prompt("סיבת עזיבה (אופציונלי):", "");
+      const reason = prompt("סיבת עזיבה (אופציונלי) — אם יש הוראת קבע פעילה בסאמיט היא תבוטל אוטומטית:", "");
       if (reason === null) return;
-      await fetch("/api/admin/student-status", {
+      const res = await fetch("/api/admin/student-status", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
-        body: JSON.stringify({ student_id: studentId, status: "left", leave_reason: reason }),
+        body: JSON.stringify({ student_id: studentId, status: "left", leave_reason: reason, cancel_recurring: true }),
       });
+      const data = await res.json();
+      if (data.cancelled_recurring) {
+        alert("התלמיד הועבר לעוזבים והוראת הקבע שלו בסאמיט בוטלה אוטומטית!");
+      }
       await loadStudents();
     }
 

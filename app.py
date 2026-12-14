@@ -91,6 +91,10 @@ def init_db() -> None:
             leave_date TEXT DEFAULT '',
             leave_reason TEXT DEFAULT '',
             last_paid_month TEXT DEFAULT '',
+            monthly_amount INTEGER DEFAULT 0,
+            already_paid_current INTEGER DEFAULT 0,
+            sumit_customer_id TEXT DEFAULT '',
+            sumit_recurring_id TEXT DEFAULT '',
             created_at TEXT NOT NULL
         )
         """,
@@ -115,9 +119,16 @@ def init_db() -> None:
         cur.execute(s)
     conn.commit()
 
-    for col in ("emergency_name", "emergency_phone"):
+    for col, col_def in (
+        ("emergency_name", "TEXT DEFAULT ''"),
+        ("emergency_phone", "TEXT DEFAULT ''"),
+        ("monthly_amount", "INTEGER DEFAULT 0"),
+        ("already_paid_current", "INTEGER DEFAULT 0"),
+        ("sumit_customer_id", "TEXT DEFAULT ''"),
+        ("sumit_recurring_id", "TEXT DEFAULT ''"),
+    ):
         try:
-            cur.execute(f"ALTER TABLE students ADD COLUMN {col} TEXT DEFAULT ''")
+            cur.execute(f"ALTER TABLE students ADD COLUMN {col} {col_def}")
             conn.commit()
         except Exception:
             conn.rollback()
@@ -194,18 +205,70 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
         if path == "/" or path == "/index.html":
             qs = {k.lower(): v[0] for k, v in parse_qs(parsed.query).items()}
             sid = qs.get("student_id", "")
-            if sid.isdigit() and (qs.get("og-paymentid") or qs.get("og-documentnumber") or qs.get("og-customerid")):
+            pay_id = qs.get("og-paymentid", "")
+            cust_id = qs.get("og-customerid", "")
+            if sid.isdigit() and (pay_id or qs.get("og-documentnumber") or cust_id):
                 try:
-                    conn = get_db()
-                    _exec(
-                        conn,
-                        "UPDATE students SET payment_status = 'paid', last_paid_month = ? WHERE id = ?",
-                        (datetime.date.today().strftime("%Y-%m"), int(sid)),
-                    )
-                    conn.commit()
-                    conn.close()
-                except Exception:
-                    pass
+                    valid_payment = True
+                    if pay_id and pay_id.isdigit() and sumit_client.is_configured():
+                        p_info = sumit_client.get_payment(int(pay_id))
+                        if p_info:
+                            valid_payment = bool(p_info.get("ValidPayment", True))
+                            if p_info.get("CustomerID"):
+                                cust_id = str(p_info["CustomerID"])
+
+                    if valid_payment:
+                        conn = get_db()
+                        st = _fetchone(
+                            conn,
+                            """
+                            SELECT s.*, g.location, g.name AS group_name, g.monthly_price
+                            FROM students s JOIN groups g ON s.group_id = g.id
+                            WHERE s.id = ?
+                            """,
+                            (int(sid),),
+                        )
+                        if st:
+                            st = dict(st)
+                            rec_id = st.get("sumit_recurring_id") or ""
+                            if (
+                                st["plan_type"] in ("monthly", "bank_transfer")
+                                and not rec_id
+                                and cust_id
+                                and str(cust_id).isdigit()
+                            ):
+                                offset = 2 if st.get("already_paid_current") else 1
+                                date_start, recurrence = sumit_client.compute_recurring_schedule(
+                                    datetime.date.today(), offset_months=offset
+                                )
+                                monthly_amt = st.get("monthly_amount") or st["monthly_price"]
+                                rec_res = sumit_client.create_recurring_subscription(
+                                    customer_id=int(cust_id),
+                                    description=f"חוג קפוארה - {st['location']} {st['group_name']} ({st['child_name']})",
+                                    amount=monthly_amt,
+                                    date_start=date_start,
+                                    recurrence=recurrence,
+                                )
+                                if rec_res.get("ok") and rec_res.get("recurring_id"):
+                                    rec_id = rec_res["recurring_id"]
+
+                            _exec(
+                                conn,
+                                """
+                                UPDATE students
+                                SET payment_status = 'paid',
+                                    plan_type = CASE WHEN plan_type = 'bank_transfer' THEN 'monthly' ELSE plan_type END,
+                                    last_paid_month = ?,
+                                    sumit_customer_id = COALESCE(NULLIF(?, ''), sumit_customer_id),
+                                    sumit_recurring_id = COALESCE(NULLIF(?, ''), sumit_recurring_id)
+                                WHERE id = ?
+                                """,
+                                (datetime.date.today().strftime("%Y-%m"), str(cust_id), str(rec_id), int(sid)),
+                            )
+                            conn.commit()
+                        conn.close()
+                except Exception as exc:
+                    print("Redirect callback error:", exc)
             self._send_file(os.path.join(STATIC_DIR, "index.html"), "text/html; charset=utf-8")
             return
         if path == "/admin" or path == "/admin.html":
@@ -327,14 +390,26 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
 
             plan_type = data["plan_type"]  # 'trial' | 'monthly' | 'annual'
             initial_payment_status = "trial" if plan_type == "trial" else "pending"
+            already_paid_current = 1 if (plan_type == "monthly" and data.get("already_paid_current")) else 0
             now_iso = datetime.datetime.now().isoformat(timespec="seconds")
+
+            base_monthly = grp["monthly_price"]
+            coupon_code = (data.get("coupon_code") or "").strip()
+            discount_pct = 0
+            if coupon_code:
+                c_row = _fetchone(conn, "SELECT discount_percent FROM coupons WHERE code = ?", (coupon_code,))
+                if c_row:
+                    discount_pct = c_row["discount_percent"]
+
+            discounted_monthly = round(base_monthly * (100 - discount_pct) / 100)
+            amount = discounted_monthly if plan_type == "monthly" else round(base_monthly * 10 * (100 - discount_pct) / 100)
 
             insert_sql = """
                 INSERT INTO students (
                     group_id, child_name, child_age, parent_name, parent_phone, parent_email,
                     medical_notes, emergency_name, emergency_phone, photo_consent, terms_accepted,
-                    plan_type, payment_status, status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
+                    plan_type, payment_status, monthly_amount, already_paid_current, status, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?)
             """ + (" RETURNING id" if DATABASE_URL else "")
             cur.execute(
                 _q(insert_sql),
@@ -352,6 +427,8 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                     1 if data.get("terms_accepted", True) else 0,
                     plan_type,
                     initial_payment_status,
+                    discounted_monthly if plan_type == "monthly" else 0,
+                    already_paid_current,
                     now_iso,
                 ),
             )
@@ -368,15 +445,12 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 })
                 return
 
-            amount = grp["monthly_price"] if plan_type == "monthly" else grp["monthly_price"] * 10
-            coupon_code = (data.get("coupon_code") or "").strip()
-            if coupon_code:
-                conn = get_db()
-                c_row = _fetchone(conn, "SELECT discount_percent FROM coupons WHERE code = ?", (coupon_code,))
-                conn.close()
-                if c_row:
-                    amount = round(amount * (100 - c_row["discount_percent"]) / 100)
-            desc = f"חוג קפוארה - {grp['location']} {grp['name']} ({'מנוי חודשי' if plan_type == 'monthly' else 'שנתי'})"
+            if plan_type == "monthly" and already_paid_current:
+                next_m_date, _ = sumit_client.compute_recurring_schedule(datetime.date.today(), offset_months=1)
+                next_m_label = f"{next_m_date[5:7]}/{next_m_date[0:4]}"
+                desc = f"חוג קפוארה - {grp['location']} {grp['name']} (תשלום חודשי עבור {next_m_label})"
+            else:
+                desc = f"חוג קפוארה - {grp['location']} {grp['name']} ({'תשלום חודשי' if plan_type == 'monthly' else 'תשלום שנתי'})"
             host = self.headers.get("Host", "localhost:8000")
             scheme = "https" if "onrender.com" in host else "http"
             payment_res = sumit_client.create_payment_page(
@@ -482,7 +556,18 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             data = self._read_json_body()
             student_id = data.get("student_id")
             conn = get_db()
+            cancelled_recurring = False
             if data.get("status") == "left":
+                st = _fetchone(conn, "SELECT sumit_customer_id, sumit_recurring_id FROM students WHERE id = ?", (student_id,))
+                st = dict(st) if st else {}
+                if st.get("sumit_customer_id") and st.get("sumit_recurring_id") and data.get("cancel_recurring", True):
+                    c_res = sumit_client.cancel_recurring_subscription(
+                        customer_id=int(st["sumit_customer_id"]),
+                        recurring_item_id=int(st["sumit_recurring_id"]),
+                    )
+                    if c_res.get("ok"):
+                        cancelled_recurring = True
+                        _exec(conn, "UPDATE students SET sumit_recurring_id = '' WHERE id = ?", (student_id,))
                 _exec(
                     conn,
                     "UPDATE students SET status = 'left', leave_date = ?, leave_reason = ? WHERE id = ?",
@@ -502,7 +587,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 )
             conn.commit()
             conn.close()
-            self._send_json({"ok": True})
+            self._send_json({"ok": True, "cancelled_recurring": cancelled_recurring})
             return
 
         if path == "/api/admin/payment-link":

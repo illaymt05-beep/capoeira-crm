@@ -337,6 +337,11 @@
           <label for="terms_accepted" style="font-weight:400;margin:0;">אני מאשר/ת שקראתי את תקנון החוג והצהרת הבריאות ואני מסכים/ה לתנאיו *</label>
         </div>
 
+        <div id="alreadyPaidBox" class="checkbox-row" style="display:none;background:#fff7ed;border:1px solid #fed7aa;padding:10px 12px;border-radius:10px;">
+          <input type="checkbox" id="already_paid_current" onchange="updatePriceSummary()" />
+          <label for="already_paid_current" style="font-weight:600;margin:0;">כבר שילמתי על החודש הנוכחי בהעברה בנקאית (התשלום כעת יחושב עבור החודש הבא, ללא כפל חיוב)</label>
+        </div>
+
         <div id="couponBox" style="display:none;margin:12px 0;">
           <label>קוד הנחה (אם יש)</label>
           <div style="display:flex;gap:8px;">
@@ -405,22 +410,29 @@
       document.getElementById("emergency_name").required = !isAdult;
       document.getElementById("emergency_phone").required = !isAdult;
 
+      const alreadyPaidBox = document.getElementById("alreadyPaidBox");
       if (!grp || selectedPlan === "trial") {
         priceSummary.style.display = "none";
         couponBox.style.display = "none";
+        alreadyPaidBox.style.display = "none";
         submitBtn.textContent = "הרשמה לשיעור ניסיון (חינם)";
         return;
       }
+      alreadyPaidBox.style.display = selectedPlan === "monthly" ? "flex" : "none";
       couponBox.style.display = "block";
       priceSummary.style.display = "block";
       const base = selectedPlan === "monthly" ? grp.monthly_price : grp.monthly_price * 10;
       const finalPrice = activeCoupon ? Math.round(base * (100 - activeCoupon.discount_percent) / 100) : base;
-      const label = selectedPlan === "monthly" ? "תשלום חודשי" : "תשלום שנתי";
+      const alreadyPaid = selectedPlan === "monthly" && document.getElementById("already_paid_current").checked;
+      const label = selectedPlan === "monthly" ? (alreadyPaid ? "תשלום חודשי — עבור החודש הבא" : "תשלום חודשי") : "תשלום שנתי";
       const unit = selectedPlan === "monthly" ? " לחודש" : "";
+      const subNote = selectedPlan === "monthly"
+        ? `<div style="font-size:0.84rem;font-weight:500;margin-top:4px;color:#3b1f0e;">הוראת קבע אוטומטית ב-1 לכל חודש עד סוף יולי</div>`
+        : "";
       if (activeCoupon) {
-        priceSummary.innerHTML = `סכום לחיוב (${label}): <span style="text-decoration:line-through;color:#6b7280;margin-left:6px;">${base} ₪</span> ${finalPrice} ₪${unit}`;
+        priceSummary.innerHTML = `סכום לחיוב (${label}): <span style="text-decoration:line-through;color:#6b7280;margin-left:6px;">${base} ₪</span> ${finalPrice} ₪${unit}${subNote}`;
       } else {
-        priceSummary.textContent = `סכום לחיוב (${label}): ${finalPrice} ₪${unit}`;
+        priceSummary.innerHTML = `סכום לחיוב (${label}): ${finalPrice} ₪${unit}${subNote}`;
       }
       submitBtn.textContent = "המשך לתשלום מאובטח בסאמיט";
     }
@@ -492,6 +504,7 @@
         photo_consent: document.getElementById("photo_consent").checked,
         terms_accepted: document.getElementById("terms_accepted").checked,
         coupon_code: activeCoupon ? activeCoupon.code : "",
+        already_paid_current: selectedPlan === "monthly" && document.getElementById("already_paid_current").checked,
       };
 
       try {
