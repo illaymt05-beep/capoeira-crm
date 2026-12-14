@@ -3,7 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>המרכז הישראלי לקפוארה — יפתח, עמיר ודפנה</title>
+  <title>המרכז הישראלי לקפוארה עמק החולה - איליי מרום</title>
+  <meta name="description" content="המרכז הישראלי לקפוארה עמק החולה - איליי מרום | קצב • תנועה • דיבור — שיעור ניסיון ראשון ללא תשלום!" />
+  <meta property="og:title" content="המרכז הישראלי לקפוארה עמק החולה - איליי מרום" />
+  <meta property="og:description" content="קצב • תנועה • דיבור — הרשמה לחוגי קפוארה ושיעור ניסיון ראשון ללא תשלום!" />
+  <meta property="og:image" content="https://capoeira-crm.onrender.com/images/logo.png" />
+  <meta property="og:type" content="website" />
   <style>
     :root {
       --bg: #fff8eb;
@@ -265,6 +270,14 @@
           </div>
         </div>
 
+        <label for="already_paid_current" id="alreadyPaidBox" style="display:none;cursor:pointer;background:linear-gradient(135deg,#fffbeb 0%,#ffedd5 100%);border:2.5px solid #ea580c;padding:14px 16px;border-radius:14px;margin:0 0 18px;box-shadow:0 4px 12px rgba(234,88,12,0.14);align-items:flex-start;gap:12px;">
+          <input type="checkbox" id="already_paid_current" onchange="updatePriceSummary()" style="width:22px;height:22px;min-width:22px;margin-top:3px;accent-color:#ea580c;cursor:pointer;" />
+          <div>
+            <div style="color:#c2410c;font-weight:800;font-size:1rem;margin-bottom:2px;">⚠️ כבר שילמתם על החודש הנוכחי? סמנו כאן!</div>
+            <div style="color:#3b1f0e;font-weight:500;font-size:0.9rem;line-height:1.45;">סימון תיבה זו יחשיב את התשלום כעת עבור <strong>החודש הבא</strong> (ללא כפל חיוב החודש), והמשך הוראת הקבע ירד ב-1 לכל חודש עד יולי.</div>
+          </div>
+        </label>
+
         <div class="grid-2">
           <div class="field">
             <label id="childNameLabel">שם הילד/ה *</label>
@@ -335,11 +348,6 @@
         <div class="checkbox-row">
           <input type="checkbox" id="terms_accepted" required checked />
           <label for="terms_accepted" style="font-weight:400;margin:0;">אני מאשר/ת שקראתי את תקנון החוג והצהרת הבריאות ואני מסכים/ה לתנאיו *</label>
-        </div>
-
-        <div id="alreadyPaidBox" class="checkbox-row" style="display:none;background:#fff7ed;border:1px solid #fed7aa;padding:10px 12px;border-radius:10px;">
-          <input type="checkbox" id="already_paid_current" onchange="updatePriceSummary()" />
-          <label for="already_paid_current" style="font-weight:600;margin:0;">כבר שילמתי על החודש הנוכחי בהעברה בנקאית (התשלום כעת יחושב עבור החודש הבא, ללא כפל חיוב)</label>
         </div>
 
         <div id="couponBox" style="display:none;margin:12px 0;">
