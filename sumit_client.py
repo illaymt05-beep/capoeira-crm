@@ -126,6 +126,7 @@ def create_payment_page(
         "RedirectURL": redirect_url,
         "CancelRedirectURL": cancel_url,
         "ExternalIdentifier": f"students_{ids_param}",
+        "ExpirationHours": 240,
         "UpdateCustomerOnSuccess": True,
         "PreventSavingPaymentMethod": not is_recurring,
     }
