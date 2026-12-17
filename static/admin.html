@@ -97,6 +97,7 @@
         <button class="btn btn-green" onclick="addManualStudent()">שמור תלמיד/ה</button>
       </div>
       <div class="card" id="studentsList">טוען...</div>
+      <div class="card" id="trialsList" style="display:none;margin-top:16px;border-color:#bfdbfe;background:#eff6ff;"></div>
       <div class="card" id="pendingList" style="display:none;margin-top:16px;border-color:#fde68a;background:#fffbeb;"></div>
     </div>
 
@@ -212,24 +213,24 @@
 
     async function loadStudents() {
       allStudents = await (await fetch("/api/admin/students", { headers: { "X-Admin-Password": adminPwd } })).json();
-      const active = allStudents.filter(s => s.status === "active" && s.payment_status !== "pending");
-      const pending = allStudents.filter(s => s.status === "active" && s.payment_status === "pending");
+      const paidList = allStudents.filter(s => s.status === "active" && s.payment_status === "paid");
+      const trialList = allStudents.filter(s => s.status === "active" && s.payment_status === "trial");
+      const unpaidList = allStudents.filter(s => s.status === "active" && s.payment_status !== "paid" && s.payment_status !== "trial");
       const left = allStudents.filter(s => s.status === "left");
-      const issues = active.filter(s => s.payment_status === "failed").length;
-      const absents = active.filter(s => s.consecutive_absences >= 2).length;
+      const absents = paidList.filter(s => s.consecutive_absences >= 2).length;
 
       document.getElementById("kpis").innerHTML = `
-        <div class="kpi"><div class="num">${active.length}</div><div class="lbl">תלמידים פעילים</div></div>
-        <div class="kpi"><div class="num" style="color:${issues ? '#dc2626' : '#16a34a'}">${issues}</div><div class="lbl">חובות / ממתינים</div></div>
+        <div class="kpi"><div class="num" style="color:#16a34a">${paidList.length}</div><div class="lbl">תלמידים פעילים (משולמים)</div></div>
+        <div class="kpi"><div class="num" style="color:#1e40af">${trialList.length}</div><div class="lbl">שיעורי ניסיון</div></div>
+        <div class="kpi"><div class="num" style="color:${unpaidList.length ? '#dc2626' : '#16a34a'}">${unpaidList.length}</div><div class="lbl">ממתינים לתשלום / חוב</div></div>
         <div class="kpi"><div class="num" style="color:${absents ? '#d95d24' : '#111827'}">${absents}</div><div class="lbl">החסירו 2+ ברציפות</div></div>
-        <div class="kpi"><div class="num">${left.length}</div><div class="lbl">מאגר עוזבים</div></div>
       `;
 
       const groupSelectFor = (s) => `<select onchange="changeStudentGroup(${s.id}, this.value)" style="padding:3px 6px;font-size:0.82rem;margin-right:4px;">` +
         groups.map(g => `<option value="${g.id}" ${g.id === s.group_id ? 'selected' : ''}>${g.location} — ${g.name}</option>`).join("") +
         `</select>`;
 
-      document.getElementById("studentsList").innerHTML = active.length ? active.map(s => `
+      document.getElementById("studentsList").innerHTML = `<h3 style="margin-top:0;">תלמידים פעילים — משולמים (${paidList.length})</h3>` + (paidList.length ? paidList.map(s => `
         <div class="row">
           <div>
             <strong class="stu-link" onclick="openStudentModal(${s.id})" title="לחצי לצפייה בכל הפרטים">${s.child_name}</strong> ${groupSelectFor(s)}
@@ -239,28 +240,46 @@
             <div style="font-size:0.85rem;color:var(--muted);">הורה: ${s.parent_name} | ${s.parent_phone} ${s.medical_notes ? "| רפואי: " + s.medical_notes : ""}</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            ${(s.payment_status === 'bank_transfer' || s.payment_status === 'pending' || s.payment_status === 'failed') ? `<button class="btn btn-green" onclick="issueReceipt(${s.id})">אשר תשלום + קבלה</button><button class="btn" onclick="markPaid(${s.id})">סמן כשולם</button>` : ""}
-            <button class="btn" onclick="copyPaymentLink(${s.id})">קישור לתשלום</button>
+            <button class="btn" onclick="copyPaymentLink(${s.id})">שלח קישור תשלום</button>
             <a class="btn btn-wa" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', ')}">וואטסאפ</a>
             <button class="btn" onclick="markLeft(${s.id})">העבר לעוזבים</button>
             <button class="btn btn-red" onclick="deleteStudent(${s.id}, '${s.child_name}')">מחק</button>
           </div>
         </div>
-      `).join("") : "אין תלמידים פעילים עדיין.";
+      `).join("") : `<div style="color:var(--muted);">אין תלמידים משולמים עדיין.</div>`);
+
+      const trialsBox = document.getElementById("trialsList");
+      trialsBox.style.display = "block";
+      trialsBox.innerHTML = `<h3 style="margin-top:0;color:#1e40af;">שיעורי ניסיון (${trialList.length})</h3>` + (trialList.length ? trialList.map(s => `
+        <div class="row">
+          <div>
+            <strong class="stu-link" onclick="openStudentModal(${s.id})" title="לחצי לצפייה בכל הפרטים">${s.child_name}</strong> ${groupSelectFor(s)}
+            ${payBadge(s)}
+            <div style="font-size:0.85rem;color:var(--muted);">הורה: ${s.parent_name} | ${s.parent_phone} ${s.medical_notes ? "| רפואי: " + s.medical_notes : ""}</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button class="btn btn-wa" onclick="copyPaymentLink(${s.id})">💳 שלח קישור תשלום בוואטסאפ</button>
+            <a class="btn" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', ')}">וואטסאפ רגיל</a>
+            <button class="btn" onclick="markLeft(${s.id})">העבר לעוזבים</button>
+            <button class="btn btn-red" onclick="deleteStudent(${s.id}, '${s.child_name}')">מחק</button>
+          </div>
+        </div>
+      `).join("") : `<div style="color:var(--muted);font-size:0.9rem;">אין נרשמים לשיעור ניסיון כרגע.</div>`);
 
       const pendingBox = document.getElementById("pendingList");
-      if (pending.length) {
+      if (unpaidList.length) {
         pendingBox.style.display = "block";
-        pendingBox.innerHTML = `<h3 style="margin-top:0;">ממתינים לאישור תשלום (${pending.length})</h3>` + pending.map(s => `
+        pendingBox.innerHTML = `<h3 style="margin-top:0;color:#92400e;">ממתינים להסדרת תשלום / העברה בנקאית (${unpaidList.length})</h3>` + unpaidList.map(s => `
           <div class="row">
             <div>
-              <strong>${s.child_name}</strong> ${groupSelectFor(s)}
-              <span class="badge b-pending">ממתין</span>
+              <strong class="stu-link" onclick="openStudentModal(${s.id})" title="לחצי לצפייה בכל הפרטים">${s.child_name}</strong> ${groupSelectFor(s)}
+              ${payBadge(s)}
               <div style="font-size:0.85rem;color:var(--muted);">הורה: ${s.parent_name} | ${s.parent_phone}</div>
             </div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
-              <button class="btn" onclick="copyPaymentLink(${s.id})">קישור לתשלום</button>
-              <button class="btn btn-green" onclick="markPaid(${s.id})">סמן כשולם</button>
+              <button class="btn btn-wa" onclick="copyPaymentLink(${s.id})">💳 שלח קישור תשלום</button>
+              ${s.payment_status === 'bank_transfer' ? `<button class="btn btn-green" onclick="issueReceipt(${s.id})">אשר תשלום + קבלה</button>` : ""}
+              <button class="btn" onclick="markPaid(${s.id})">סמן כשולם</button>
               <button class="btn btn-red" onclick="deleteStudent(${s.id}, '${s.child_name}')">מחק</button>
             </div>
           </div>
@@ -395,19 +414,44 @@
     }
 
     async function copyPaymentLink(studentId) {
-      const res = await fetch("/api/admin/payment-link", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
-        body: JSON.stringify({ student_id: studentId }),
-      });
-      const data = await res.json();
-      if (data.error) { alert(data.error); return; }
-      const url = data.payment_url;
+      const s = allStudents.find(x => x.id === studentId);
+      const waWin = (s && s.parent_phone) ? window.open("about:blank", "_blank") : null;
       try {
-        await navigator.clipboard.writeText(url);
-        alert("קישור התשלום הועתק! אפשר להדביק ולשלוח להורה בוואטסאפ.");
-      } catch {
-        prompt("העתיקי את קישור התשלום ושלחי להורה:", url);
+        const res = await fetch("/api/admin/payment-link", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
+          body: JSON.stringify({ student_id: studentId }),
+        });
+        const data = await res.json();
+        if (data.error) {
+          if (waWin) waWin.close();
+          alert(data.error);
+          return;
+        }
+        const url = data.payment_url;
+        if (s && s.parent_phone) {
+          const isAdult = s.parent_name === s.child_name;
+          let msg = "";
+          if (s.payment_status === "trial") {
+            msg = isAdult
+              ? `היי ${s.child_name}! 😊\nשמחתי מאוד שהגעת לשיעור הניסיון בקפוארה!\nלהשלמת ההרשמה לקבוצה והסדרת התשלום החודשי, מצרפת קישור אישי ומאובטח לתשלום:\n${url}\nנתראה באימון הבא!\nאיליי`
+              : `היי ${s.parent_name}! 😊\nשמחתי מאוד ש${s.child_name} הגיע/ה לשיעור הניסיון בקפוארה!\nלהשלמת ההרשמה לחוג והסדרת התשלום החודשי (אין צורך למלא שוב את הטופס), מצרפת קישור אישי ומאובטח לתשלום:\n${url}\nנתראה באימון הבא!\nאיליי`;
+          } else {
+            msg = `היי ${s.parent_name}! 😊\nמצרפת קישור אישי ומאובטח להסדרת התשלום לחוג הקפוארה עבור ${s.child_name}:\n${url}\nתודה רבה ונתראה באימון!\nאיליי`;
+          }
+          const targetWa = waLink(s.parent_phone, msg);
+          if (waWin) {
+            waWin.location.href = targetWa;
+          } else {
+            window.location.href = targetWa;
+          }
+        } else {
+          if (waWin) waWin.close();
+          prompt("העתיקי את קישור התשלום ושלחי להורה:", url);
+        }
+      } catch (err) {
+        if (waWin) waWin.close();
+        alert("שגיאת תקשורת ביצירת הקישור");
       }
     }
 
