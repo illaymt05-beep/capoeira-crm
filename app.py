@@ -770,43 +770,57 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
 
         if path == "/api/admin/payment-link":
             data = self._read_json_body()
-            student_id = data.get("student_id")
-            conn = get_db()
-            row = _fetchone(
-                conn,
-                """
-                SELECT s.*, g.location, g.name AS group_name, g.monthly_price
-                FROM students s JOIN groups g ON s.group_id = g.id
-                WHERE s.id = ?
-                """,
-                (student_id,),
-            )
-            conn.close()
-            if not row:
+            raw_ids = data.get("student_ids") or ([data.get("student_id")] if data.get("student_id") else [])
+            sids = [int(x) for x in raw_ids if x]
+            if not sids:
                 self._send_json({"error": "תלמיד לא נמצא"}, 404)
                 return
-            row_dict = dict(row)
+            conn = get_db()
+            rows_dicts = []
+            for sid_int in sids:
+                r = _fetchone(
+                    conn,
+                    """
+                    SELECT s.*, g.location, g.name AS group_name, g.monthly_price
+                    FROM students s JOIN groups g ON s.group_id = g.id
+                    WHERE s.id = ?
+                    """,
+                    (sid_int,),
+                )
+                if r:
+                    rows_dicts.append(dict(r))
+            conn.close()
+            if not rows_dicts:
+                self._send_json({"error": "תלמיד לא נמצא"}, 404)
+                return
+
+            first = rows_dicts[0]
             today_il = israel_today()
-            full_monthly = row_dict.get("monthly_amount") or row_dict["monthly_price"]
-            is_half = (not row_dict.get("already_paid_current")) and (today_il.day >= 16)
-            charge_now = round(full_monthly * 0.5) if is_half else full_monthly
-            link_desc = (
-                f"חוג קפוארה - {row_dict['location']} {row_dict['group_name']} ({row_dict['child_name']}) - חצי חודש {today_il.month:02d}/{today_il.year}"
-                if is_half
-                else f"חוג קפוארה - {row_dict['location']} {row_dict['group_name']} ({row_dict['child_name']})"
-            )
+            payment_items = []
+            for rd in rows_dicts:
+                full_monthly = rd.get("monthly_amount") or rd["monthly_price"]
+                is_half = (not rd.get("already_paid_current")) and (today_il.day >= 16)
+                charge_now = round(full_monthly * 0.5) if is_half else full_monthly
+                link_desc = (
+                    f"חוג קפוארה - {rd['location']} {rd['group_name']} ({rd['child_name']}) - חצי חודש {today_il.month:02d}/{today_il.year}"
+                    if is_half
+                    else f"חוג קפוארה - {rd['location']} {rd['group_name']} ({rd['child_name']})"
+                )
+                payment_items.append({"description": link_desc, "amount": charge_now})
+
+            ids_csv = ",".join(str(rd["id"]) for rd in rows_dicts)
             host = self.headers.get("Host", "capoeira-crm.onrender.com")
             scheme = "https" if "onrender.com" in host else "http"
             res = sumit_client.create_payment_page(
-                student_id=student_id,
-                parent_name=row_dict["parent_name"],
-                parent_email=row_dict["parent_email"],
-                parent_phone=row_dict["parent_phone"],
-                description=link_desc,
-                amount=charge_now,
+                student_id=first["id"],
+                student_ids_csv=ids_csv,
+                parent_name=first["parent_name"],
+                parent_email=first["parent_email"],
+                parent_phone=first["parent_phone"],
+                items=payment_items,
                 is_recurring=True,
-                redirect_url=f"{scheme}://{host}/?paid=1&student_id={student_id}",
-                webhook_url=f"{scheme}://{host}/api/sumit/webhook?student_id={student_id}",
+                redirect_url=f"{scheme}://{host}/?paid=1&student_ids={ids_csv}",
+                webhook_url=f"{scheme}://{host}/api/sumit/webhook?student_ids={ids_csv}",
             )
             self._send_json(res)
             return
