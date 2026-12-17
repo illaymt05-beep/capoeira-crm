@@ -415,12 +415,30 @@
 
     async function copyPaymentLink(studentId) {
       const s = allStudents.find(x => x.id === studentId);
-      const waWin = (s && s.parent_phone) ? window.open("about:blank", "_blank") : null;
+      if (!s) return;
+
+      // Detect unpaid/trial siblings sharing the same parent phone
+      const cleanPhone = (p) => (p || "").replace(/[^0-9]/g, "");
+      const myPhone = cleanPhone(s.parent_phone);
+      let targetStudents = [s];
+      if (myPhone) {
+        const siblings = allStudents.filter(
+          x => x.id !== s.id && x.status === "active" && x.payment_status !== "paid" && cleanPhone(x.parent_phone) === myPhone
+        );
+        if (siblings.length > 0) {
+          const sibNames = siblings.map(x => x.child_name).join(", ");
+          if (confirm(`נמצא/ה אח/ות נוסף/ת לאותו הורה (${sibNames}) שטרם שולם.\nלשלוח קישור תשלום אחד מאוחד עבור כולם יחד?`)) {
+            targetStudents = [s, ...siblings];
+          }
+        }
+      }
+
+      const waWin = myPhone ? window.open("about:blank", "_blank") : null;
       try {
         const res = await fetch("/api/admin/payment-link", {
           method: "POST",
           headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
-          body: JSON.stringify({ student_id: studentId }),
+          body: JSON.stringify({ student_ids: targetStudents.map(x => x.id) }),
         });
         const data = await res.json();
         if (data.error) {
@@ -429,15 +447,21 @@
           return;
         }
         const url = data.payment_url;
-        if (s && s.parent_phone) {
-          const isAdult = s.parent_name === s.child_name;
+        if (myPhone) {
+          const namesStr = targetStudents.map(x => x.child_name).join(" ו");
+          const isPlural = targetStudents.length > 1;
+          const isAdult = !isPlural && (s.parent_name === s.child_name);
           let msg = "";
           if (s.payment_status === "trial") {
-            msg = isAdult
-              ? `היי ${s.child_name}! 😊\nשמחתי מאוד שהגעת לשיעור הניסיון בקפוארה!\nלהשלמת ההרשמה לקבוצה והסדרת התשלום החודשי, מצרפת קישור אישי ומאובטח לתשלום:\n${url}\nנתראה באימון הבא!\nאיליי`
-              : `היי ${s.parent_name}! 😊\nשמחתי מאוד ש${s.child_name} הגיע/ה לשיעור הניסיון בקפוארה!\nלהשלמת ההרשמה לחוג והסדרת התשלום החודשי (אין צורך למלא שוב את הטופס), מצרפת קישור אישי ומאובטח לתשלום:\n${url}\nנתראה באימון הבא!\nאיליי`;
+            if (isAdult) {
+              msg = `היי ${s.child_name}! 😊\nשמחתי מאוד שהגעת לשיעור הניסיון בקפוארה!\nלהשלמת ההרשמה לקבוצה והסדרת התשלום החודשי, מצרפת קישור אישי ומאובטח לתשלום:\n${url}\nנתראה באימון הבא!\nאיליי`;
+            } else if (isPlural) {
+              msg = `היי ${s.parent_name}! 😊\nשמחתי מאוד ש${namesStr} הגיעו לשיעור הניסיון בקפוארה!\nלהשלמת ההרשמה לחוג והסדרת התשלום החודשי עבורם (בתשלום אחד מרוכז וללא צורך למלא שוב את הטופס), מצרפת קישור אישי ומאובטח לתשלום:\n${url}\nנתראה באימון הבא!\nאיליי`;
+            } else {
+              msg = `היי ${s.parent_name}! 😊\nשמחתי מאוד ש${s.child_name} הגיע/ה לשיעור הניסיון בקפוארה!\nלהשלמת ההרשמה לחוג והסדרת התשלום החודשי (אין צורך למלא שוב את הטופס), מצרפת קישור אישי ומאובטח לתשלום:\n${url}\nנתראה באימון הבא!\nאיליי`;
+            }
           } else {
-            msg = `היי ${s.parent_name}! 😊\nמצרפת קישור אישי ומאובטח להסדרת התשלום לחוג הקפוארה עבור ${s.child_name}:\n${url}\nתודה רבה ונתראה באימון!\nאיליי`;
+            msg = `היי ${s.parent_name}! 😊\nמצרפת קישור אישי ומאובטח להסדרת התשלום לחוג הקפוארה עבור ${namesStr}:\n${url}\nתודה רבה ונתראה באימון!\nאיליי`;
           }
           const targetWa = waLink(s.parent_phone, msg);
           if (waWin) {
