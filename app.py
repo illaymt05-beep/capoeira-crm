@@ -12,8 +12,21 @@ import re
 import sqlite3
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+try:
+    from zoneinfo import ZoneInfo
+except ImportError:
+    ZoneInfo = None
 
 import sumit_client
+
+
+def israel_today() -> datetime.date:
+    if ZoneInfo is not None:
+        try:
+            return datetime.datetime.now(ZoneInfo("Asia/Jerusalem")).date()
+        except Exception:
+            pass
+    return datetime.date.today()
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "")
 if DATABASE_URL:
@@ -168,6 +181,23 @@ def get_consecutive_absences(cur, student_id: int) -> int:
     return streak
 
 
+def get_all_consecutive_absences(conn) -> dict:
+    """Compute consecutive absence streak for all students in ONE batch query."""
+    rows = _fetchall(conn, "SELECT student_id, present FROM attendance ORDER BY student_id, session_date DESC")
+    streaks = {}
+    done = set()
+    for r in rows:
+        sid = r["student_id"]
+        if sid in done:
+            continue
+        if r["present"] == 0:
+            streaks[sid] = streaks.get(sid, 0) + 1
+        else:
+            streaks.setdefault(sid, 0)
+            done.add(sid)
+    return streaks
+
+
 class CapoeiraHandler(BaseHTTPRequestHandler):
     def _send_json(self, data, status: int = 200) -> None:
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -237,14 +267,14 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                         # Collect students needing recurring subscription setup
                         need_rec = [
                             st for st in students_rows
-                            if st["plan_type"] in ("monthly", "bank_transfer")
+                            if st["plan_type"] in ("monthly", "bank_transfer", "trial")
                             and not (st.get("sumit_recurring_id") or "")
                         ]
                         rec_map = {}
                         if need_rec and cust_id and str(cust_id).isdigit():
                             offset = 2 if need_rec[0].get("already_paid_current") else 1
                             date_start, recurrence = sumit_client.compute_recurring_schedule(
-                                datetime.date.today(), offset_months=offset
+                                israel_today(), offset_months=offset
                             )
                             rec_items = [
                                 {
@@ -274,7 +304,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                                 """
                                 UPDATE students
                                 SET payment_status = 'paid',
-                                    plan_type = CASE WHEN plan_type = 'bank_transfer' THEN 'monthly' ELSE plan_type END,
+                                    plan_type = CASE WHEN plan_type IN ('bank_transfer', 'trial') THEN 'monthly' ELSE plan_type END,
                                     last_paid_month = ?,
                                     sumit_customer_id = COALESCE(NULLIF(?, ''), sumit_customer_id),
                                     sumit_recurring_id = COALESCE(NULLIF(?, ''), sumit_recurring_id)
@@ -336,10 +366,11 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                     s.id DESC
                 """,
             )
+            streaks = get_all_consecutive_absences(conn)
             result = []
             for r in rows:
                 item = dict(r)
-                item["consecutive_absences"] = get_consecutive_absences(cur, r["id"])
+                item["consecutive_absences"] = streaks.get(r["id"], 0)
                 result.append(item)
             conn.close()
             self._send_json(result)
@@ -360,8 +391,9 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             students = _fetchall(
                 conn,
                 """
-                SELECT s.id, s.child_name, s.parent_name, s.parent_phone, s.payment_status, s.plan_type
+                SELECT s.*, g.location, g.name AS group_name
                 FROM students s
+                JOIN groups g ON s.group_id = g.id
                 WHERE s.group_id = ? AND s.status = 'active' AND s.payment_status != 'pending'
                 ORDER BY s.child_name
                 """,
@@ -372,12 +404,13 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 "SELECT student_id, present FROM attendance WHERE group_id = ? AND session_date = ?",
                 (group_id, session_date),
             )
+            streaks = get_all_consecutive_absences(conn)
             att_map = {r["student_id"]: r["present"] for r in att_rows}
             out = []
             for s in students:
                 d = dict(s)
                 d["present"] = att_map.get(s["id"], None)
-                d["consecutive_absences"] = get_consecutive_absences(cur, s["id"])
+                d["consecutive_absences"] = streaks.get(s["id"], 0)
                 out.append(d)
             conn.close()
             self._send_json(out)
@@ -436,9 +469,12 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
 
             student_ids = []
             payment_items = []
+            today_il = israel_today()
+            is_half_month = (plan_type == "monthly" and not already_paid_current and today_il.day >= 16)
+            curr_m_label = f"{today_il.month:02d}/{today_il.year}"
             next_m_label = ""
             if plan_type == "monthly" and already_paid_current:
-                next_m_date, _ = sumit_client.compute_recurring_schedule(datetime.date.today(), offset_months=1)
+                next_m_date, _ = sumit_client.compute_recurring_schedule(today_il, offset_months=1)
                 next_m_label = f"{next_m_date[5:7]}/{next_m_date[0:4]}"
 
             for ch in children_input:
@@ -449,35 +485,86 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                     return
                 base_monthly = grp["monthly_price"]
                 discounted_monthly = round(base_monthly * (100 - discount_pct) / 100)
-                item_amount = discounted_monthly if plan_type == "monthly" else round(base_monthly * 10 * (100 - discount_pct) / 100)
+                if plan_type == "monthly":
+                    item_amount = round(discounted_monthly * 0.5) if is_half_month else discounted_monthly
+                else:
+                    item_amount = round(base_monthly * 10 * (100 - discount_pct) / 100)
                 c_name = ch["child_name"].strip()
+                clean_phone = "".join(c for c in data["parent_phone"] if c.isdigit())
 
-                cur.execute(
-                    _q(insert_sql),
-                    (
-                        grp["id"],
-                        c_name,
-                        (ch.get("child_age") or "").strip(),
-                        data["parent_name"].strip(),
-                        data["parent_phone"].strip(),
-                        data.get("parent_email", "").strip(),
-                        (ch.get("medical_notes") or "").strip(),
-                        data.get("emergency_name", "").strip(),
-                        data.get("emergency_phone", "").strip(),
-                        1 if data.get("photo_consent") else 0,
-                        1 if data.get("terms_accepted", True) else 0,
-                        plan_type,
-                        initial_payment_status,
-                        discounted_monthly if plan_type == "monthly" else 0,
-                        already_paid_current,
-                        now_iso,
-                    ),
+                # Check if this child already exists as 'trial' or 'pending' to upgrade in-place without duplicates
+                candidates = _fetchall(
+                    conn,
+                    "SELECT id, parent_phone, payment_status FROM students WHERE child_name = ? AND status = 'active' AND payment_status IN ('trial', 'pending')",
+                    (c_name,),
                 )
-                sid = cur.fetchone()["id"] if DATABASE_URL else cur.lastrowid
+                existing_row = None
+                for cand in candidates:
+                    cand_phone = "".join(c for c in (cand["parent_phone"] or "") if c.isdigit())
+                    if cand_phone and cand_phone == clean_phone:
+                        existing_row = dict(cand)
+                        break
+
+                if existing_row:
+                    sid = existing_row["id"]
+                    keep_status = "trial" if existing_row["payment_status"] == "trial" else initial_payment_status
+                    _exec(
+                        conn,
+                        """
+                        UPDATE students
+                        SET group_id = ?, child_age = ?, parent_name = ?, parent_phone = ?, parent_email = ?,
+                            medical_notes = ?, emergency_name = ?, emergency_phone = ?, photo_consent = ?,
+                            terms_accepted = ?, plan_type = ?, payment_status = ?, monthly_amount = ?,
+                            already_paid_current = ?
+                        WHERE id = ?
+                        """,
+                        (
+                            grp["id"],
+                            (ch.get("child_age") or "").strip(),
+                            data["parent_name"].strip(),
+                            data["parent_phone"].strip(),
+                            data.get("parent_email", "").strip(),
+                            (ch.get("medical_notes") or "").strip(),
+                            data.get("emergency_name", "").strip(),
+                            data.get("emergency_phone", "").strip(),
+                            1 if data.get("photo_consent") else 0,
+                            1 if data.get("terms_accepted", True) else 0,
+                            plan_type,
+                            keep_status,
+                            discounted_monthly if plan_type == "monthly" else 0,
+                            already_paid_current,
+                            sid,
+                        ),
+                    )
+                else:
+                    cur.execute(
+                        _q(insert_sql),
+                        (
+                            grp["id"],
+                            c_name,
+                            (ch.get("child_age") or "").strip(),
+                            data["parent_name"].strip(),
+                            data["parent_phone"].strip(),
+                            data.get("parent_email", "").strip(),
+                            (ch.get("medical_notes") or "").strip(),
+                            data.get("emergency_name", "").strip(),
+                            data.get("emergency_phone", "").strip(),
+                            1 if data.get("photo_consent") else 0,
+                            1 if data.get("terms_accepted", True) else 0,
+                            plan_type,
+                            initial_payment_status,
+                            discounted_monthly if plan_type == "monthly" else 0,
+                            already_paid_current,
+                            now_iso,
+                        ),
+                    )
+                    sid = cur.fetchone()["id"] if DATABASE_URL else cur.lastrowid
                 student_ids.append(sid)
 
                 if plan_type == "monthly" and already_paid_current:
                     desc = f"חוג קפוארה - {grp['location']} {grp['name']} - {c_name} (עבור {next_m_label})"
+                elif is_half_month:
+                    desc = f"חוג קפוארה - {grp['location']} {grp['name']} - {c_name} (חצי חודש {curr_m_label})"
                 else:
                     desc = f"חוג קפוארה - {grp['location']} {grp['name']} - {c_name} ({'תשלום חודשי' if plan_type == 'monthly' else 'תשלום שנתי'})"
                 payment_items.append({"description": desc, "amount": item_amount})
@@ -698,15 +785,25 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             if not row:
                 self._send_json({"error": "תלמיד לא נמצא"}, 404)
                 return
+            row_dict = dict(row)
+            today_il = israel_today()
+            full_monthly = row_dict.get("monthly_amount") or row_dict["monthly_price"]
+            is_half = (not row_dict.get("already_paid_current")) and (today_il.day >= 16)
+            charge_now = round(full_monthly * 0.5) if is_half else full_monthly
+            link_desc = (
+                f"חוג קפוארה - {row_dict['location']} {row_dict['group_name']} ({row_dict['child_name']}) - חצי חודש {today_il.month:02d}/{today_il.year}"
+                if is_half
+                else f"חוג קפוארה - {row_dict['location']} {row_dict['group_name']} ({row_dict['child_name']})"
+            )
             host = self.headers.get("Host", "capoeira-crm.onrender.com")
             scheme = "https" if "onrender.com" in host else "http"
             res = sumit_client.create_payment_page(
                 student_id=student_id,
-                parent_name=row["parent_name"],
-                parent_email=row["parent_email"],
-                parent_phone=row["parent_phone"],
-                description=f"חוג קפוארה - {row['location']} {row['group_name']} ({row['child_name']})",
-                amount=row["monthly_price"],
+                parent_name=row_dict["parent_name"],
+                parent_email=row_dict["parent_email"],
+                parent_phone=row_dict["parent_phone"],
+                description=link_desc,
+                amount=charge_now,
                 is_recurring=True,
                 redirect_url=f"{scheme}://{host}/?paid=1&student_id={student_id}",
                 webhook_url=f"{scheme}://{host}/api/sumit/webhook?student_id={student_id}",
