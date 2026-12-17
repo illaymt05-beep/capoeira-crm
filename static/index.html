@@ -237,9 +237,22 @@
         הקבלה נשלחה אליכם אוטומטית למייל. נתראה באימון!
       </p>
       <div id="receiptNumBox" style="display:none;font-weight:700;color:#166534;margin-bottom:14px;"></div>
+
+      <div style="background:#ffffff;border:1.5px solid #bbf7d0;border-radius:14px;padding:16px;margin:16px auto;max-width:540px;">
+        <div style="font-weight:800;font-size:1.08rem;color:#166534;margin-bottom:6px;">📱 הצטרפו לקבוצת הוואטסאפ של החוג!</div>
+        <p style="margin:0 0 12px;font-size:0.92rem;color:#374151;">
+          כדי להישאר מעודכנים בשעות, חופשות, עדכונים שוטפים ותמונות מהאימונים — לחצו להצטרפות לקבוצה שלכם:
+        </p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+          <a href="https://chat.whatsapp.com/IUXko05ccFr4ghWIps5o0H?mode=gi_t" target="_blank" style="background:#16a34a;color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:700;font-size:0.95rem;">💬 קפוארה יפתח</a>
+          <a href="https://chat.whatsapp.com/BW4PWX0bkt8ACEroXTZVxp?mode=gi_t" target="_blank" style="background:#16a34a;color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:700;font-size:0.95rem;">💬 קפוארה עמיר</a>
+          <a href="https://chat.whatsapp.com/Iil32WaPz3MBqofRGGcNRX?mode=gi_t" target="_blank" style="background:#16a34a;color:#fff;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:700;font-size:0.95rem;">💬 קפוארה דפנה</a>
+        </div>
+      </div>
+
       <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px;">
-        <a href="https://wa.me/972549130555" target="_blank" style="background:#25D366;color:#fff;text-decoration:none;padding:11px 18px;border-radius:10px;font-weight:700;">לכל שאלה בוואטסאפ: 054-9130555</a>
-        <button type="button" onclick="showFormAgain()" style="background:#fff;color:var(--dark);border:1px solid var(--dark);padding:11px 18px;border-radius:10px;font-weight:700;cursor:pointer;">רישום משתתף נוסף</button>
+        <a href="https://wa.me/972549130555" target="_blank" style="background:#fff;color:#166534;border:1.5px solid #16a34a;text-decoration:none;padding:10px 16px;border-radius:10px;font-weight:700;">שאלה אישית לאיליי: 054-9130555</a>
+        <button type="button" onclick="showFormAgain()" style="background:#fff;color:var(--dark);border:1px solid var(--dark);padding:10px 16px;border-radius:10px;font-weight:700;cursor:pointer;">רישום משתתף נוסף</button>
       </div>
     </div>
 
@@ -506,15 +519,28 @@
 
       const countTxt = selectedGroupIds.length > 1 ? ` עבור ${selectedGroupIds.length} אחים` : "";
       const alreadyPaid = selectedPlan === "monthly" && document.getElementById("already_paid_current").checked;
-      const label = selectedPlan === "monthly" ? (alreadyPaid ? "תשלום חודשי — עבור החודש הבא" : "תשלום חודשי") : "תשלום שנתי";
-      const unit = selectedPlan === "monthly" ? " לחודש" : "";
-      const subNote = selectedPlan === "monthly"
-        ? `<div style="font-size:0.84rem;font-weight:500;margin-top:4px;color:#3b1f0e;">הוראת קבע אוטומטית ב-1 לכל חודש עד סוף יולי</div>`
-        : "";
-      if (activeCoupon) {
-        priceSummary.innerHTML = `סכום לחיוב${countTxt} (${label}): <span style="text-decoration:line-through;color:#6b7280;margin-left:6px;">${totalBase} ₪</span> ${totalFinal} ₪${unit}${subNote}`;
+      const isHalfMonth = selectedPlan === "monthly" && !alreadyPaid && (new Date().getDate() >= 16);
+
+      if (isHalfMonth) {
+        const halfBase = Math.round(totalBase * 0.5);
+        const halfFinal = Math.round(totalFinal * 0.5);
+        const subNote = `<div style="font-size:0.86rem;font-weight:600;margin-top:5px;color:#3b1f0e;">והחל מה-1 לחודש העוקב: הוראת קבע אוטומטית של ${totalFinal} ₪ לחודש עד סוף יולי</div>`;
+        if (activeCoupon) {
+          priceSummary.innerHTML = `סכום לחיוב כעת${countTxt} (חצי חודש נוכחי — הרשמה אחרי ה-15 לחודש): <span style="text-decoration:line-through;color:#6b7280;margin-left:6px;">${halfBase} ₪</span> ${halfFinal} ₪${subNote}`;
+        } else {
+          priceSummary.innerHTML = `סכום לחיוב כעת${countTxt} (חצי חודש נוכחי — הרשמה אחרי ה-15 לחודש): ${halfFinal} ₪${subNote}`;
+        }
       } else {
-        priceSummary.innerHTML = `סכום לחיוב${countTxt} (${label}): ${totalFinal} ₪${unit}${subNote}`;
+        const label = selectedPlan === "monthly" ? (alreadyPaid ? "תשלום חודשי — עבור החודש העוקב" : "תשלום חודשי") : "תשלום שנתי";
+        const unit = selectedPlan === "monthly" ? " לחודש" : "";
+        const subNote = selectedPlan === "monthly"
+          ? `<div style="font-size:0.84rem;font-weight:500;margin-top:4px;color:#3b1f0e;">הוראת קבע אוטומטית ב-1 לכל חודש עד סוף יולי</div>`
+          : "";
+        if (activeCoupon) {
+          priceSummary.innerHTML = `סכום לחיוב${countTxt} (${label}): <span style="text-decoration:line-through;color:#6b7280;margin-left:6px;">${totalBase} ₪</span> ${totalFinal} ₪${unit}${subNote}`;
+        } else {
+          priceSummary.innerHTML = `סכום לחיוב${countTxt} (${label}): ${totalFinal} ₪${unit}${subNote}`;
+        }
       }
       submitBtn.textContent = "המשך לתשלום מאובטח בסאמיט";
     }

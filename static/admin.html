@@ -44,6 +44,13 @@
     .btn-wa { background: #25D366; color: #fff; border-color: #25D366; }
     input, select, textarea { padding: 9px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; font-family: inherit; }
     .hidden { display: none; }
+    .stu-link { cursor: pointer; text-decoration: underline; text-decoration-color: #d95d24; text-underline-offset: 3px; }
+    .stu-link:hover { color: var(--primary); }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.45); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 1000; }
+    .modal-backdrop.hidden { display: none; }
+    .modal-card { background: #fff; border-radius: 14px; max-width: 460px; width: 100%; padding: 20px; box-shadow: 0 12px 32px rgba(0,0,0,0.25); max-height: 90vh; overflow-y: auto; }
+    .detail-row { padding: 8px 0; border-bottom: 1px solid var(--border); font-size: 0.94rem; }
+    .detail-row:last-child { border-bottom: none; }
   </style>
 </head>
 <body>
@@ -105,6 +112,16 @@
       <div class="card" id="leftList">טוען...</div>
     </div>
 
+    <div id="studentModal" class="modal-backdrop hidden" onclick="if(event.target===this)closeStudentModal()">
+      <div class="modal-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <h3 id="modalTitle" style="margin:0;color:var(--primary);">פרטי תלמיד/ה</h3>
+          <button class="btn" onclick="closeStudentModal()">✕ סגור</button>
+        </div>
+        <div id="modalBody"></div>
+      </div>
+    </div>
+
     <div id="tab-import" class="hidden">
       <div class="card">
         <h3 style="margin-top:0;">ייבוא תלמידים ישירות מ-Google Sheets</h3>
@@ -127,6 +144,8 @@
     let adminPwd = localStorage.getItem("capoeira_admin_pwd") || "";
     let allStudents = [];
     let groups = [];
+    let currentAttRows = [];
+    let attDirty = false;
 
     if (adminPwd) tryAutoLogin();
 
@@ -168,6 +187,10 @@
       document.getElementById("tab-" + name).classList.remove("hidden");
       document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
       btn.classList.add("active");
+      if (name === "students" && attDirty) {
+        attDirty = false;
+        loadStudents();
+      }
     }
 
     function waLink(phone, text) {
@@ -209,7 +232,7 @@
       document.getElementById("studentsList").innerHTML = active.length ? active.map(s => `
         <div class="row">
           <div>
-            <strong>${s.child_name}</strong> ${groupSelectFor(s)}
+            <strong class="stu-link" onclick="openStudentModal(${s.id})" title="לחצי לצפייה בכל הפרטים">${s.child_name}</strong> ${groupSelectFor(s)}
             ${payBadge(s)}
             ${s.sumit_recurring_id ? `<span class="badge b-paid">🔄 הו"ק פעילה עד יולי</span>` : ""}
             ${s.consecutive_absences >= 2 ? `<span class="badge b-warn">⚠️ החסיר ${s.consecutive_absences} ברציפות</span>` : ""}
@@ -260,15 +283,11 @@
       `).join("") : "מאגר העוזבים ריק.";
     }
 
-    async function loadAttendance() {
-      const groupId = document.getElementById("attGroup").value;
-      const date = document.getElementById("attDate").value;
-      if (!groupId || !date) return;
-      const rows = await (await fetch(`/api/admin/attendance?group_id=${groupId}&date=${date}`, { headers: { "X-Admin-Password": adminPwd } })).json();
-      document.getElementById("attendanceList").innerHTML = rows.length ? rows.map(s => `
+    function renderAttendance() {
+      document.getElementById("attendanceList").innerHTML = currentAttRows.length ? currentAttRows.map(s => `
         <div class="row">
           <div>
-            <strong>${s.child_name}</strong> ${payBadge(s)}
+            <strong class="stu-link" onclick="openStudentModal(${s.id})" title="לחצי לצפייה בכל הפרטים">${s.child_name}</strong> ${payBadge(s)}
             ${s.consecutive_absences >= 2 ? `<span class="badge b-warn">⚠️ החסיר ${s.consecutive_absences} שיעורים ברציפות — כדאי לדבר עם ההורה</span>` : ""}
           </div>
           <div style="display:flex;gap:6px;">
@@ -280,16 +299,64 @@
       `).join("") : "אין תלמידים פעילים בקבוצה זו.";
     }
 
+    function openStudentModal(studentId) {
+      const s = currentAttRows.find(x => x.id === studentId) || allStudents.find(x => x.id === studentId);
+      if (!s) return;
+      document.getElementById("modalTitle").textContent = `${s.child_name} — ${s.location || ''} ${s.group_name || ''}`;
+      const photoTxt = s.photo_consent
+        ? `<span class="badge b-paid">מאשר/ת צילום ✓</span>`
+        : `<span class="badge b-failed">ללא אישור צילום ✗</span>`;
+      const planLabels = { monthly: "תשלום חודשי (הו״ק)", annual: "תשלום שנתי", trial: "שיעור ניסיון", bank_transfer: "העברה בנקאית" };
+      document.getElementById("modalBody").innerHTML = `
+        <div class="detail-row"><strong>תאריך לידה:</strong> ${s.child_age || 'לא הוזן'}</div>
+        <div class="detail-row"><strong>שם הורה:</strong> ${s.parent_name || '-'}</div>
+        <div class="detail-row"><strong>טלפון הורה:</strong> ${s.parent_phone ? `<a href="tel:${s.parent_phone}">${s.parent_phone}</a> · <a target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', ')}">וואטסאפ</a>` : '-'}</div>
+        <div class="detail-row"><strong>אימייל:</strong> ${s.parent_email || 'לא הוזן'}</div>
+        <div class="detail-row"><strong>איש קשר לחירום:</strong> ${s.emergency_name || 'לא הוזן'} ${s.emergency_phone ? `(<a href="tel:${s.emergency_phone}">${s.emergency_phone}</a>)` : ''}</div>
+        <div class="detail-row" style="${s.medical_notes ? 'background:#fff7ed;padding:8px;border-radius:8px;' : ''}"><strong>הערות רפואיות / רגישויות:</strong> ${s.medical_notes || 'אין'}</div>
+        <div class="detail-row"><strong>אישור צילום לרשתות:</strong> ${photoTxt}</div>
+        <div class="detail-row"><strong>מסלול וסטטוס:</strong> ${planLabels[s.plan_type] || s.plan_type} ${payBadge(s)}</div>
+        <div class="detail-row"><strong>תאריך הרשמה:</strong> ${(s.created_at || '').replace('T', ' ')}</div>
+      `;
+      document.getElementById("studentModal").classList.remove("hidden");
+    }
+
+    function closeStudentModal() {
+      document.getElementById("studentModal").classList.add("hidden");
+    }
+
+    async function loadAttendance() {
+      const groupId = document.getElementById("attGroup").value;
+      const date = document.getElementById("attDate").value;
+      if (!groupId || !date) return;
+      currentAttRows = await (await fetch(`/api/admin/attendance?group_id=${groupId}&date=${date}`, { headers: { "X-Admin-Password": adminPwd } })).json();
+      renderAttendance();
+    }
+
     async function markAtt(studentId, present) {
       const groupId = Number(document.getElementById("attGroup").value);
       const date = document.getElementById("attDate").value;
-      await fetch("/api/admin/attendance", {
+      // Optimistic instant UI update (0ms delay!)
+      const row = currentAttRows.find(r => r.id === studentId);
+      if (row) {
+        row.present = present;
+        if (present === 1) row.consecutive_absences = 0;
+        renderAttendance();
+      }
+      attDirty = true;
+      fetch("/api/admin/attendance", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Admin-Password": adminPwd },
         body: JSON.stringify({ student_id: studentId, group_id: groupId, date, present }),
-      });
-      await loadAttendance();
-      await loadStudents();
+      })
+        .then(r => r.json())
+        .then(data => {
+          if (row && typeof data.consecutive_absences === "number" && row.consecutive_absences !== data.consecutive_absences) {
+            row.consecutive_absences = data.consecutive_absences;
+            renderAttendance();
+          }
+        })
+        .catch(() => {});
     }
 
     async function issueReceipt(studentId) {
