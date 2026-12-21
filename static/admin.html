@@ -303,10 +303,14 @@
     }
 
     function renderAttendance() {
-      document.getElementById("attendanceList").innerHTML = currentAttRows.length ? currentAttRows.map(s => `
+      const presentCount = currentAttRows.filter(s => s.present === 1).length;
+      const headerHtml = currentAttRows.length
+        ? `<div style="font-size:0.88rem;color:var(--muted);font-weight:600;padding-bottom:8px;border-bottom:1px solid var(--border);">סה"כ ברשימה: ${currentAttRows.length} | סומנו נוכחים: ${presentCount}</div>`
+        : "";
+      document.getElementById("attendanceList").innerHTML = currentAttRows.length ? (headerHtml + currentAttRows.map((s, idx) => `
         <div class="row">
           <div>
-            <strong class="stu-link" onclick="openStudentModal(${s.id})" title="לחצי לצפייה בכל הפרטים">${s.child_name}</strong> ${payBadge(s)}
+            <span style="color:var(--muted);font-weight:700;margin-left:6px;">${idx + 1}.</span><strong class="stu-link" onclick="openStudentModal(${s.id})" title="לחצי לצפייה בכל הפרטים">${s.child_name}</strong> ${payBadge(s)}
             ${s.consecutive_absences >= 2 ? `<span class="badge b-warn">⚠️ החסיר ${s.consecutive_absences} שיעורים ברציפות — כדאי לדבר עם ההורה</span>` : ""}
           </div>
           <div style="display:flex;gap:6px;">
@@ -315,7 +319,7 @@
             ${s.consecutive_absences >= 2 ? `<a class="btn btn-wa" target="_blank" href="${waLink(s.parent_phone, 'היי ' + s.parent_name + ', שמתי לב ש' + s.child_name + ' לא הגיע/ה לשני השיעורים האחרונים, הכל בסדר?')}">דברי עם ההורה</a>` : ""}
           </div>
         </div>
-      `).join("") : "אין תלמידים פעילים בקבוצה זו.";
+      `).join("")) : "אין תלמידים פעילים בקבוצה זו.";
     }
 
     function openStudentModal(studentId) {
