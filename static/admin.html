@@ -102,9 +102,11 @@
     </div>
 
     <div id="tab-attendance" class="hidden">
-      <div class="card" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+      <div class="card" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
         <select id="attGroup" onchange="loadAttendance()"></select>
         <input type="date" id="attDate" onchange="loadAttendance()" />
+        <button type="button" class="btn" onclick="jumpPrevSession()">◀ שיעור קודם</button>
+        <button type="button" class="btn" onclick="jumpToday()">היום</button>
       </div>
       <div class="card" id="attendanceList">בחרי קבוצה ותאריך</div>
     </div>
@@ -302,6 +304,38 @@
       `).join("") : "מאגר העוזבים ריק.";
     }
 
+    function formatShortDate(iso) {
+      if (!iso || iso.length < 10) return "";
+      const parts = iso.split("-");
+      return `${parts[2]}/${parts[1]}`;
+    }
+
+    function prevBadge(s) {
+      if (!s.prev_date || (s.prev_present !== 0 && s.prev_present !== 1)) return "";
+      const d = formatShortDate(s.prev_date);
+      if (s.prev_present === 1) {
+        return `<span class="badge" style="background:#f0fdf4;color:#15803d;border:1px solid #bbf7d0;">שבוע שעבר (${d}): ✓ היה</span>`;
+      }
+      return `<span class="badge" style="background:#fef2f2;color:#b91c1c;border:1px solid #fecaca;">שבוע שעבר (${d}): ✗ נעדר</span>`;
+    }
+
+    function jumpPrevSession() {
+      const prev = (currentAttRows[0] && currentAttRows[0].prev_date) || "";
+      if (prev) {
+        document.getElementById("attDate").value = prev;
+      } else {
+        const cur = new Date(document.getElementById("attDate").value || new Date());
+        cur.setDate(cur.getDate() - 7);
+        document.getElementById("attDate").value = cur.toISOString().slice(0, 10);
+      }
+      loadAttendance();
+    }
+
+    function jumpToday() {
+      document.getElementById("attDate").value = new Date().toISOString().slice(0, 10);
+      loadAttendance();
+    }
+
     function renderAttendance() {
       const presentCount = currentAttRows.filter(s => s.present === 1).length;
       const headerHtml = currentAttRows.length
@@ -311,6 +345,7 @@
         <div class="row">
           <div>
             <span style="color:var(--muted);font-weight:700;margin-left:6px;">${idx + 1}.</span><strong class="stu-link" onclick="openStudentModal(${s.id})" title="לחצי לצפייה בכל הפרטים">${s.child_name}</strong> ${payBadge(s)}
+            ${prevBadge(s)}
             ${s.consecutive_absences >= 2 ? `<span class="badge b-warn">⚠️ החסיר ${s.consecutive_absences} שיעורים ברציפות — כדאי לדבר עם ההורה</span>` : ""}
           </div>
           <div style="display:flex;gap:6px;">
