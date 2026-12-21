@@ -10,6 +10,9 @@ import json
 import os
 import re
 import sqlite3
+import threading
+import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 try:
@@ -37,6 +40,46 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 STATIC_DIR = os.path.join(BASE_DIR, "static")
 DB_PATH = os.path.join(BASE_DIR, "capoeira.db")
 ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "capoeira1234")
+OWNER_WHATSAPP_PHONE = os.environ.get("OWNER_WHATSAPP_PHONE", "972549130555")
+
+
+def notify_owner_whatsapp(message: str) -> None:
+    """
+    Send an instant WhatsApp notification to Ilay's phone asynchronously (0ms impact on user).
+    Supports:
+    1. CallMeBot Free Personal WhatsApp API (env: CALLMEBOT_API_KEY)
+    2. GREEN-API Free Developer Plan (env: GREEN_API_INSTANCE_ID + GREEN_API_TOKEN)
+    """
+    callmebot_key = os.environ.get("CALLMEBOT_API_KEY", "").strip()
+    green_id = os.environ.get("GREEN_API_INSTANCE_ID", "").strip()
+    green_token = os.environ.get("GREEN_API_TOKEN", "").strip()
+    phone = re.sub(r"\D", "", OWNER_WHATSAPP_PHONE)
+    if phone.startswith("0"):
+        phone = "972" + phone[1:]
+
+    if not callmebot_key and not (green_id and green_token):
+        return
+
+    def _send():
+        try:
+            if callmebot_key:
+                qs = urllib.parse.urlencode({"phone": phone, "text": message, "apikey": callmebot_key})
+                url = f"https://api.callmebot.com/whatsapp.php?{qs}"
+                req = urllib.request.Request(url, headers={"User-Agent": "CapoeiraCRM/1.0"})
+                with urllib.request.urlopen(req, timeout=15):
+                    pass
+            elif green_id and green_token:
+                url = f"https://api.green-api.com/waInstance{green_id}/sendMessage/{green_token}"
+                body = json.dumps({"chatId": f"{phone}@c.us", "message": message}).encode("utf-8")
+                req = urllib.request.Request(
+                    url, data=body, headers={"Content-Type": "application/json"}, method="POST"
+                )
+                with urllib.request.urlopen(req, timeout=15):
+                    pass
+        except Exception as exc:
+            print("WhatsApp notify error:", exc)
+
+    threading.Thread(target=_send, daemon=True).start()
 
 
 def get_db():
@@ -297,6 +340,7 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                                     elif returned_ids:
                                         rec_map[st["id"]] = returned_ids[0]
 
+                        newly_paid = [st for st in students_rows if st.get("payment_status") != "paid"]
                         for st in students_rows:
                             rec_id = rec_map.get(st["id"], st.get("sumit_recurring_id") or "")
                             _exec(
@@ -314,6 +358,12 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                             )
                         conn.commit()
                         conn.close()
+                        if newly_paid:
+                            names = ", ".join(f"{st['child_name']} ({st['location']} - {st['group_name']})" for st in newly_paid)
+                            p0 = newly_paid[0]
+                            notify_owner_whatsapp(
+                                f"✅ התקבל תשלום והושלמה הרשמה!\nמשתתף/ת: {names}\nהורה: {p0['parent_name']} ({p0['parent_phone']})"
+                            )
                 except Exception as exc:
                     print("Redirect callback error:", exc)
             self._send_file(os.path.join(STATIC_DIR, "index.html"), "text/html; charset=utf-8")
@@ -404,12 +454,29 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                 "SELECT student_id, present FROM attendance WHERE group_id = ? AND session_date = ?",
                 (group_id, session_date),
             )
+            prev_row = _fetchone(
+                conn,
+                "SELECT MAX(session_date) AS prev_date FROM attendance WHERE group_id = ? AND session_date < ?",
+                (group_id, session_date),
+            )
+            prev_date = (dict(prev_row).get("prev_date") if prev_row else None) or ""
+            prev_map = {}
+            if prev_date:
+                prev_att_rows = _fetchall(
+                    conn,
+                    "SELECT student_id, present FROM attendance WHERE group_id = ? AND session_date = ?",
+                    (group_id, prev_date),
+                )
+                prev_map = {r["student_id"]: r["present"] for r in prev_att_rows}
+
             streaks = get_all_consecutive_absences(conn)
             att_map = {r["student_id"]: r["present"] for r in att_rows}
             out = []
             for s in students:
                 d = dict(s)
                 d["present"] = att_map.get(s["id"], None)
+                d["prev_date"] = prev_date
+                d["prev_present"] = prev_map.get(s["id"], None)
                 d["consecutive_absences"] = streaks.get(s["id"], 0)
                 out.append(d)
             conn.close()
@@ -572,7 +639,13 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
             conn.commit()
             conn.close()
 
+            summary_children = ", ".join(
+                f"{ch['child_name'].strip()}" for ch in children_input
+            )
             if plan_type == "trial":
+                notify_owner_whatsapp(
+                    f"🆕 הרשמה חדשה לשיעור ניסיון!\nמשתתף/ת: {summary_children}\nהורה: {data['parent_name'].strip()} ({data['parent_phone'].strip()})"
+                )
                 self._send_json({
                     "ok": True,
                     "student_id": student_ids[0],
@@ -581,6 +654,10 @@ class CapoeiraHandler(BaseHTTPRequestHandler):
                     "message": "ההרשמה לשיעור הניסיון התקבלה בהצלחה! נתראה באימון.",
                 })
                 return
+
+            notify_owner_whatsapp(
+                f"📝 מילא/ה טופס הרשמה לחוג (עבר/ה לתשלום):\nמשתתף/ת: {summary_children}\nהורה: {data['parent_name'].strip()} ({data['parent_phone'].strip()})"
+            )
 
             ids_csv = ",".join(str(x) for x in student_ids)
             host = self.headers.get("Host", "localhost:8000")
